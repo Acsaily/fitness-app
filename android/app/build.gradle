@@ -1,0 +1,50 @@
+apply plugin: 'com.android.application'
+
+def keyDir = new File(System.getenv('FITNESS_KEY_DIR') ?: new File(System.getProperty('user.home'), '.android/fitness-signing').path)
+android {
+    namespace 'com.zhiwo.fitness'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.zhiwo.fitness.share'
+        minSdk 26
+        targetSdk 35
+        versionCode 9
+        versionName '1.5.1'
+    }
+    signingConfigs {
+        personal {
+            storeFile new File(keyDir, 'training.p12')
+            def secret = new File(keyDir, 'signing-pass')
+            if (secret.exists()) { storePassword secret.text.trim(); keyPassword storePassword }
+            keyAlias 'training'
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.qa'
+            manifestPlaceholders = [appLabel: '训练工作台 QA']
+        }
+        dev {
+            initWith debug
+            applicationIdSuffix '.dev'
+            manifestPlaceholders = [appLabel: '训练工作台 DEV']
+        }
+        release {
+            signingConfig signingConfigs.personal
+            manifestPlaceholders = [appLabel: '训练工作台']
+        }
+    }
+}
+def assetsDir = layout.buildDirectory.dir('generated/workout-assets')
+def bundleWorkout = tasks.register('bundleWorkout', Sync) {
+    from(rootProject.file('../手机端训练.html')) { rename { 'index.html' } }
+    from(rootProject.file('../fitness-sync.js'))
+    from(rootProject.file('../fitness-catalog.js'))
+    from(rootProject.file('../fitness-training.js'))
+    from(rootProject.file('../guides/handbook.html'))
+    from(rootProject.file('../guides/movements.html'))
+    from(rootProject.file('../guides/movements.txt'))
+    into assetsDir
+}
+android.sourceSets.main.assets.srcDir(assetsDir)
+tasks.named('preBuild').configure { dependsOn bundleWorkout }

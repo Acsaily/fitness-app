@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>训练动作目录</title>
+<style>body{max-width:42rem;margin:2rem auto;padding:0 1rem;font:1rem/1.7 system-ui,sans-serif}li{margin-bottom:.35rem}</style>
+<h1>训练动作目录</h1>
+<p>本公开版提供动作名称和分类。可在「动作库」按肌群、器械或动作分类筛选。第三方离线图解和视频未随包分发。</p>
+<ul id="catalog"></ul>
+<script src="fitness-catalog.js"></script>
+<script>
+  const catalog = document.getElementById('catalog');
+  for (const movement of window.FitnessCatalog ?? []) {
+    const item = document.createElement('li');
+    item.id = movement.id;
+    item.textContent = movement.name ?? movement.label ?? movement.id;
+    catalog.append(item);
+  }
+</script>
+</html>
