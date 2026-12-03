@@ -8,8 +8,8 @@ android {
         applicationId 'com.zhiwo.fitness.offline'
         minSdk 26
         targetSdk 35
-        versionCode 10
-        versionName '1.5.2'
+        versionCode 11
+        versionName '1.5.3'
     }
     signingConfigs {
         personal {
@@ -42,6 +42,7 @@ def bundleWorkout = tasks.register('bundleWorkout', Sync) {
     from(rootProject.file('../fitness-training.js'))
     from(rootProject.file('../fitness-session.js'))
     from(rootProject.file('../fitness-archive.js'))
+    from(rootProject.file('../fitness-plan.js'))
     from(rootProject.file('../guides/handbook.html'))
     from(rootProject.file('../guides/movements.html'))
     from(rootProject.file('../guides/movements.txt'))

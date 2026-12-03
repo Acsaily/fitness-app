@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
                 try {
                     if (PAGE.equals(req.getUrl().toString()))
                         return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));
-                    for (String script : new String[]{"fitness-catalog.js", "fitness-training.js"}) {
+                    for (String script : new String[]{"fitness-catalog.js", "fitness-training.js", "fitness-session.js", "fitness-archive.js", "fitness-plan.js"}) {
                         if (("https://workout.invalid/" + script).equals(req.getUrl().toString()))
                             return new WebResourceResponse("application/javascript", "UTF-8", getAssets().open(script));
                     }

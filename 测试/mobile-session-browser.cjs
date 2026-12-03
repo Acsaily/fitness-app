@@ -7,15 +7,16 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH || 'playwright');
 
 const root = path.resolve(__dirname, '..');
 const filename = '手机端训练.html';
+const plannerFile = '电脑端排课.html';
 const baselineRef = process.argv[2];
-const baseline = baselineRef && execFileSync('git', ['show', `${baselineRef}:${filename}`], { cwd:root });
+const baseline = baselineRef && Object.fromEntries([filename,plannerFile].map(name=>[name,execFileSync('git',['show',`${baselineRef}:${name}`],{cwd:root})]));
 const fixed = new Date('2030-01-08T08:00:00+08:00');
 const server = http.createServer((request, response) => {
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
     const [, revision, name] = pathname.split('/');
     if (!name || name.startsWith('.') || name.includes('\\')) throw Error('Invalid asset name');
-    const bytes = revision === 'baseline' && name === filename ? baseline : fs.readFileSync(path.join(root, name));
+    const bytes = revision === 'baseline' && baseline?.[name] ? baseline[name] : fs.readFileSync(path.join(root, name));
     response.setHeader('Content-Type', name.endsWith('.js') ? 'application/javascript; charset=utf-8' : 'text/html; charset=utf-8');
     response.end(bytes);
   } catch {
@@ -92,6 +93,29 @@ async function exercise(browser, revision) {
   }
 }
 
+async function exercisePlanner(browser, revision){
+  const context=await browser.newContext({viewport:{width:1440,height:1000},timezoneId:'Asia/Shanghai'});
+  try{
+    const origin=`http://127.0.0.1:${server.address().port}`;
+    await context.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+    const page=await context.newPage();page.setDefaultTimeout(5000);
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    await page.clock.setFixedTime(fixed);
+    await page.goto(`${origin}/${revision}/${encodeURIComponent(plannerFile)}`);
+    const editor=page.locator('#editor');
+    await editor.getByRole('button',{name:'循环',exact:true}).click();
+    await editor.locator('.item').nth(1).getByRole('button',{name:'上移'}).click();
+    await editor.locator('.item').first().getByRole('spinbutton',{name:'工作轮数'}).fill('3');
+    await page.getByRole('button',{name:'保存排期',exact:true}).click();
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem(KEY)).plans[selected]);
+    assert.equal(saved.mode,'循环');assert.equal(saved.items[0].sets,3);
+    const rules=await page.evaluate(()=>({order:sequence(working),edges:transitions(working),rests:sequence(working).map((item,index,order)=>restBetween(working,item,order[index+1]))}));
+    await page.reload();assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem(KEY)).plans[selected]),saved);
+    assert.deepEqual(errors,[]);console.log(revision,'planner edit, reorder, save, reopen, sequence and rests');
+    return {saved,rules};
+  }finally{await context.close()}
+}
+
 async function main() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   let browser;
@@ -99,6 +123,8 @@ async function main() {
     browser = await chromium.launch({executablePath:process.env.FITNESS_BROWSER_PATH,headless:true});
     const current = await exercise(browser,'current');
     if (baseline) assert.deepEqual(current,await exercise(browser,'baseline'));
+    const planner=await exercisePlanner(browser,'current');
+    if(baseline)assert.deepEqual(planner,await exercisePlanner(browser,'baseline'));
   } finally {
     await browser?.close();
     server.close();
