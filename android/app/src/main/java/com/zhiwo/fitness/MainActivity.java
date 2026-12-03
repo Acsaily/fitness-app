@@ -35,16 +35,13 @@ import java.time.LocalDate;
 
 public class MainActivity extends Activity {
     private static final String PAGE = "https://workout.invalid/index.html";
-    private static final int EXPORT = 11, IMPORT = 12, PAIR = 13;
+    private static final int EXPORT = 11, IMPORT = 12;
     private static final int MAX_BYTES = 32 * 1024 * 1024;
     private WebView web;
-    private FitnessSync fitnessSync;
     private AtomicFile storage;
     private File pendingExport;
     private String pendingImport;
     private boolean ready;
-    private boolean daily;
-    private boolean pairing;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -83,15 +80,13 @@ public class MainActivity extends Activity {
             }
         });
         boolean debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        daily = !debug;
         WebView.setWebContentsDebuggingEnabled(debug);
-        fitnessSync = FitnessSync.fromConfig(this, web, daily);
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 try {
                     if (PAGE.equals(req.getUrl().toString()))
                         return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));
-                    for (String script : new String[]{"fitness-sync.js", "fitness-catalog.js", "fitness-training.js"}) {
+                    for (String script : new String[]{"fitness-catalog.js", "fitness-training.js"}) {
                         if (("https://workout.invalid/" + script).equals(req.getUrl().toString()))
                             return new WebResourceResponse("application/javascript", "UTF-8", getAssets().open(script));
                     }
@@ -116,7 +111,6 @@ public class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view,String url) { ready=PAGE.equals(url); deliverImport(); }
         });
         web.addJavascriptInterface(new DataBridge(),"WorkoutDevice");
-        if (fitnessSync != null) web.addJavascriptInterface(fitnessSync, "WorkoutSync");
         web.loadUrl(PAGE);
     }
 
@@ -194,38 +188,9 @@ public class MainActivity extends Activity {
             runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),IMPORT));
         }
-        @JavascriptInterface public boolean offersFitnessPairing(){return daily;}
-        @JavascriptInterface public void pairFitness(){
-            runOnUiThread(()->{
-                if (pairing || isFinishing()) return;
-                pairing = true;
-                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),PAIR);
-            });
-        }
     }
     @Override public void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==PAIR){
-            pairing = false;
-            if(result!=RESULT_OK||data==null||data.getData()==null)return;
-            try(InputStream in=getContentResolver().openInputStream(data.getData())){
-                String json=FitnessSync.read(in,32*1024);
-                new AlertDialog.Builder(this).setTitle("连接家里的知我")
-                    .setMessage("请确认这个连接文件来自你自己的电脑。以后打开 App 或保存训练时，会自动检查家中的电脑。")
-                    .setNegativeButton("取消",null).setPositiveButton("连接",(dialog,which)->{
-                        if(pairing)return;
-                        pairing=true;
-                        FitnessSync.pair(this,web,json,daily,()->{
-                            if(!isFinishing()&&!isDestroyed())recreate();
-                        },()->{
-                            pairing=false;
-                            if(!isFinishing()&&!isDestroyed())message("连接失败。请让手机和电脑连在家中网络，并检查连接文件。");
-                        });
-                    }).show();
-            }catch(Exception error){message("无法读取知我连接文件。");}
-            return;
-        }
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
         Uri uri=data.getData();
         try{
@@ -256,7 +221,6 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("(function(){const ds=document.querySelectorAll('dialog[open]');if(ds.length){ds[ds.length-1].close();return true}if(document.getElementById('gym').hidden){tab('gym');return true}return false})()",r->{if(!"true".equals(r))moveTaskToBack(true);});
     }
     @Override protected void onDestroy(){
-        if(fitnessSync!=null){fitnessSync.close();web.removeJavascriptInterface("WorkoutSync");}
         web.removeJavascriptInterface("WorkoutDevice");web.destroy();super.onDestroy();
     }
 }

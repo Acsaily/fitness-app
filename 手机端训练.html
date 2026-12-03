@@ -14,7 +14,7 @@ body{background:#e4e8ed}.phone{max-width:460px;margin:auto;background:#f6f7fa;mi
 <section id="logs" hidden><h1 class="pagehead">训练记录</h1><section class="panel"><div class="row"><h2>每日明细</h2><input class="monthpick" type="month" id="logMonth" aria-label="记录月份"></div><p class="cue" id="historySummary"></p><div id="historyRows"></div></section><button class="archive" onclick="backup()">备份手机存档</button><button class="archive" onclick="chooseArchive()">从存档恢复</button><input type="file" accept=".json,application/json" id="archiveFile" hidden><small id="backupStatus" role="status"></small></section>
 <section id="body" hidden><h1 class="pagehead">体重记录</h1><div class="panel"><small>最近一次测量</small><div class="big" id="latest"></div><div class="weightfields"><label class="field">测量日期<input type="date" id="weighDate"></label><label class="field">体重 kg<input id="weighValue" type="number" step="0.1" min="1" max="500" placeholder="kg"></label><button class="primary" onclick="weigh()">保存</button></div><div id="weights"></div></div></section></main>
 <nav class="tabs" aria-label="页面"><button data-page="gym" onclick="tab('gym')"><svg viewBox="0 0 20 20"><path d="M3 10l7-6 7 6v8H4z"/></svg>今天</button><button data-page="calendar" onclick="tab('calendar')"><svg viewBox="0 0 20 20"><path d="M3 5h14v12H3zM3 9h14M7 3v4m6-4v4"/></svg>日程</button><button data-page="stats" onclick="tab('stats')"><svg viewBox="0 0 20 20"><path d="M3 3v14h14M5 13l4-5 3 2 5-6"/></svg>统计</button><button data-page="logs" onclick="tab('logs')"><svg viewBox="0 0 20 20"><path d="M4 3h12v15H4zM7 7h6M7 11h6"/></svg>记录</button><button data-page="body" onclick="tab('body')"><svg viewBox="0 0 20 20"><path d="M3 4h14v13H3zM7 8q3-3 6 0l-3 3z"/></svg>体重</button></nav></div><dialog id="edit"><div class="row"><h2>编辑今日训练</h2><button onclick="closeDlg('edit')">取消</button></div><div class="row board"><small>本机课表</small><button onclick="library()">动作库</button></div><div id="mobileEdit"></div><button class="primary board" onclick="applyEdit()">应用到今天</button></dialog><dialog id="library"><div class="row"><h2>动作库</h2><button onclick="closeDlg('library')">关闭</button></div><div class="lib-add"><input id="customName" placeholder="新动作名称" aria-label="新动作名称" maxlength="32"><select id="customUnit" aria-label="重量口径"><option>杠铃总重</option><option>哑铃单只</option><option>器械配重</option><option>额外负重</option></select><button onclick="addCustom()">添加</button></div><div id="libstatus" role="status"></div><div id="librows"></div></dialog>
-<script src="fitness-sync.js"></script><script src="fitness-catalog.js"></script><script src="fitness-training.js"></script><script>const KEY='training.phone.preview.v1';const $=id=>document.getElementById(id);
+<script src="fitness-catalog.js"></script><script src="fitness-training.js"></script><script>const KEY='training.phone.preview.v1';const $=id=>document.getElementById(id);
 const modes=['8 秒短组力量','增肌','40 秒力量耐力'];
 const defaults=['硬拉','哑铃推举','杠铃深蹲','反握高位下拉','哑铃肩举','俯身哑铃飞鸟','对握引体向上','山羊挺身','坐姿杠铃颈前推举','屈臂撑','举腿','坐姿杠铃颈后推举'].map((name,i)=>({name,unit:['杠铃总重','哑铃单只','杠铃总重','器械配重','哑铃单只','哑铃单只','额外负重','额外负重','杠铃总重','额外负重','额外负重','杠铃总重'][i]}));
 const unitOptions=['杠铃总重','哑铃单只','器械配重','额外负重','辅助重量','每侧挂片','机台总载荷','有氧时长'];
@@ -139,7 +139,7 @@ function storeState(data){
  const json=JSON.stringify(data);
  if(device){if(!device.save(json))throw Error('存储失败')}else localStorage.setItem(KEY,json);
 }
-function write(){try{storeState(state);window.FitnessTrialSync?.onLocalSave();return true}catch{alert('未能保存训练数据，请检查设备剩余空间。');return false}}
+function write(){try{storeState(state);return true}catch{alert('未能保存训练数据，请检查设备剩余空间。');return false}}
 function node(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(label,fn,cls){const b=node('button',label,cls);b.type='button';b.onclick=fn;return b}
 function select(values,v,change){const s=node('select');for(const x of values)s.add(new Option(x,x));s.value=v;s.onchange=()=>change(s.value);return s}
@@ -628,7 +628,7 @@ function finishSet(skip){const a=active();if(!a)return;if(!skip&&remainingRest()
  if(lesson.rest)captureRest(Date.now(),'记组时结束（间隔参考）');
  const next=queue()[lesson.logs.length+1];const planned=skip?null:beginRest(a,next);
  lesson.locked=true;lesson.logs.push({restAfter:planned,id:crypto.randomUUID(),slotId:a.slotId,recordedAt:new Date().toISOString(),name:a.name,method:a.method,round:a.round,unit:currentBasis(a),...(skip?{kg:null}:measured(actualRig(),kind==='cardio'?0:kg.val())),recordKind:kind,...(a.warmup?{warmup:true}:{}),...(side?{side}:{}),...cardio,reps:skip||kind!=='reps'?null:rep.val(),seconds:skip?null:duration??elapsed(),skip});const row=lesson.logs.at(-1);if(lesson.setDrafts)delete lesson.setDrafts[a.slotId];if(!skip&&!a.warmup&&kind==='reps'){const context=actualContext(a),refs=executionReferences(a,context),advice=FitnessTraining.progression(a,refs.rows,row);if(advice&&['increase','observe','reduce'].includes(advice.kind))lesson.setFeedback={...advice,name:a.name,method:a.method,key:contextKey(a,context),row};else delete lesson.setFeedback;}lesson.start=null;lesson.seconds=null;if(write()){$('msg').textContent=skip?'已跳过本组。':'已保存本组。';render()}}
-function undo(){if(!lesson.logs.length)return;const removed=lesson.logs.pop();delete lesson.setFeedback;if(window.FitnessTrialSync&&removed.id)(state.fitnessRemovedSets??=[]).push(removed.id);delete lesson.rest;lesson.start=null;lesson.seconds=null;if(write()){$('msg').textContent='已撤销上一组。';render()}}
+function undo(){if(!lesson.logs.length)return;lesson.logs.pop();delete lesson.setFeedback;delete lesson.rest;lesson.start=null;lesson.seconds=null;if(write()){$('msg').textContent='已撤销上一组。';render()}}
 function showOverview(order,index){
  const groups=new Map(),groupKey=x=>JSON.stringify([x.itemIndex,x.name,x.method]);
  order.forEach((item,i)=>{const key=groupKey(item),entry=groups.get(key)??{item,total:0,done:0,skip:0,warmup:0,warmDone:0,firstPending:-1};
@@ -660,7 +660,7 @@ function showLogs(){
   s.logs.forEach((x,i)=>{
    const row=node('div',undefined,'log');row.append(node('b',(i+1)+'　'+x.name+(x.warmup?' · 热身':'')),node('span',x.skip?'跳过':x.recordKind==='cardio'?x.seconds+' 秒'+(x.distanceKm?' · '+x.distanceKm+' km':''):x.recordKind==='seconds'?x.seconds+' 秒':showLoad(x)+' × '+x.reps+' 次'),node('div',modes[x.method]+(x.skip?'':' · '+(x.seconds==null?'未计时':x.seconds+' 秒'))+(!x.skip&&x.rir!=null?' · 历史余力 '+x.rir:!x.skip&&x.pace?' · 历史配速 '+x.pace:''),'small'));
    if(x.restAfter?.actualSec!=null)row.append(node('small','休息推荐 '+restText(x.restAfter.sec)+' · 实际记录 '+restText(x.restAfter.actualSec)+' · '+x.restAfter.endedBy));
-   if(window.FitnessTrialSync&&!x.skip&&(!x.recordKind||x.recordKind==='reps'))row.append(window.FitnessTrialSync.correction(x,write,()=>openHistoryDay(d)));
+   if(!x.skip&&(!x.recordKind||x.recordKind==='reps'))row.append(repsCorrection(x,()=>openHistoryDay(d)));
    details.append(row);
   });box.append(details);
  }
@@ -933,4 +933,19 @@ $('weekPrev').onclick=()=>{statWeek=shiftDay(statWeek,-7);drawStats()};$('weekNe
 
 function tab(id){if(id==='stats')drawStats();if(id==='calendar')drawCalendar();for(const p of ['gym','calendar','stats','logs','body'])$(p).hidden=id!==p;if(id==='gym'){kg.restore();rep.restore()}document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.page===id));if(id==='logs')showLogs();if(id==='body')showWeights();window.scrollTo(0,0)}
 render();tab('gym');
-window.FitnessTrialSync?.mount($('logs'),{data:()=>state,write,started,refresh:render});</script></body></html>
+function repsCorrection(set, refresh){
+  const area=document.createElement('div');
+  const label=Object.assign(document.createElement('label'),{textContent:'更正次数'});
+  const field=Object.assign(document.createElement('input'),{type:'number',min:'1',max:'150',step:'1',required:true,value:String(set.reps)});
+  label.append(field);
+  const button=Object.assign(document.createElement('button'),{textContent:'保存更正'});
+  button.onclick=()=>{
+    if(!field.reportValidity())return;
+    const previous=set.reps;
+    set.reps=Number(field.value);
+    if(write())refresh();else set.reps=previous;
+  };
+  area.append(label,button);
+  return area;
+}
+</script></body></html>
