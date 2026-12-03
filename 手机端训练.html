@@ -14,7 +14,7 @@ body{background:#e4e8ed}.phone{max-width:460px;margin:auto;background:#f6f7fa;mi
 <section id="logs" hidden><h1 class="pagehead">训练记录</h1><section class="panel"><div class="row"><h2>每日明细</h2><input class="monthpick" type="month" id="logMonth" aria-label="记录月份"></div><p class="cue" id="historySummary"></p><div id="historyRows"></div></section><button class="archive" onclick="backup()">备份手机存档</button><button class="archive" onclick="chooseArchive()">从存档恢复</button><input type="file" accept=".json,application/json" id="archiveFile" hidden><small id="backupStatus" role="status"></small></section>
 <section id="body" hidden><h1 class="pagehead">体重记录</h1><div class="panel"><small>最近一次测量</small><div class="big" id="latest"></div><div class="weightfields"><label class="field">测量日期<input type="date" id="weighDate"></label><label class="field">体重 kg<input id="weighValue" type="number" step="0.1" min="1" max="500" placeholder="kg"></label><button class="primary" onclick="weigh()">保存</button></div><div id="weights"></div></div></section></main>
 <nav class="tabs" aria-label="页面"><button data-page="gym" onclick="tab('gym')"><svg viewBox="0 0 20 20"><path d="M3 10l7-6 7 6v8H4z"/></svg>今天</button><button data-page="calendar" onclick="tab('calendar')"><svg viewBox="0 0 20 20"><path d="M3 5h14v12H3zM3 9h14M7 3v4m6-4v4"/></svg>日程</button><button data-page="stats" onclick="tab('stats')"><svg viewBox="0 0 20 20"><path d="M3 3v14h14M5 13l4-5 3 2 5-6"/></svg>统计</button><button data-page="logs" onclick="tab('logs')"><svg viewBox="0 0 20 20"><path d="M4 3h12v15H4zM7 7h6M7 11h6"/></svg>记录</button><button data-page="body" onclick="tab('body')"><svg viewBox="0 0 20 20"><path d="M3 4h14v13H3zM7 8q3-3 6 0l-3 3z"/></svg>体重</button></nav></div><dialog id="edit"><div class="row"><h2>编辑今日训练</h2><button onclick="closeDlg('edit')">取消</button></div><div class="row board"><small>本机课表</small><button onclick="library()">动作库</button></div><div id="mobileEdit"></div><button class="primary board" onclick="applyEdit()">应用到今天</button></dialog><dialog id="library"><div class="row"><h2>动作库</h2><button onclick="closeDlg('library')">关闭</button></div><div class="lib-add"><input id="customName" placeholder="新动作名称" aria-label="新动作名称" maxlength="32"><select id="customUnit" aria-label="重量口径"><option>杠铃总重</option><option>哑铃单只</option><option>器械配重</option><option>额外负重</option></select><button onclick="addCustom()">添加</button></div><div id="libstatus" role="status"></div><div id="librows"></div></dialog>
-<script src="fitness-catalog.js"></script><script src="fitness-training.js"></script><script>const KEY='training.phone.preview.v1';const $=id=>document.getElementById(id);
+<script src="fitness-catalog.js"></script><script src="fitness-training.js"></script><script src="fitness-session.js"></script><script src="fitness-archive.js"></script><script>const KEY='training.phone.preview.v1';const $=id=>document.getElementById(id);
 const modes=['8 秒短组力量','增肌','40 秒力量耐力'];
 const defaults=['硬拉','哑铃推举','杠铃深蹲','反握高位下拉','哑铃肩举','俯身哑铃飞鸟','对握引体向上','山羊挺身','坐姿杠铃颈前推举','屈臂撑','举腿','坐姿杠铃颈后推举'].map((name,i)=>({name,unit:['杠铃总重','哑铃单只','杠铃总重','器械配重','哑铃单只','哑铃单只','额外负重','额外负重','杠铃总重','额外负重','额外负重','杠铃总重'][i]}));
 const unitOptions=['杠铃总重','哑铃单只','器械配重','额外负重','辅助重量','每侧挂片','机台总载荷','有氧时长'];
@@ -24,14 +24,7 @@ const demoLinks={
  '正手高位下拉':[['正手图解','https://www.strengthlog.com/lat-pulldown-with-pronated-grip/']],
  '坐姿器械推胸':[['通用图解','https://www.strengthlog.com/machine-chest-press/'],['上斜演示','https://www.youtube.com/watch?v=UKPBc1BWRzw'],['下斜演示','https://www.youtube.com/watch?v=V0vu5fnvSvY']]
 };
-function withNewActions(data){
- for(const move of window.FitnessCatalog||[]){
-  const existing=data.actions.find(x=>x.name===move.name);
-  if(existing){Object.assign(existing,{id:move.id,recordKind:move.recordKind});if(existing.unit==='器械')existing.unit=move.unit;}
-  else data.actions.push({name:move.name,unit:move.unit,id:move.id,recordKind:move.recordKind});
- }
- return data;
-}
+function withNewActions(data){return FitnessArchive.withNewActions(data,window.FitnessCatalog||[])}
 function demos(name){
  const box=node('span',undefined,'exerciseDemos');
  if((window.FitnessCatalog||[]).some(m=>m.name===name))box.append(btn('本地图解',()=>knowledge('movements',true,name),'quiet'));
@@ -498,19 +491,14 @@ const adjustBtn=btn('调整剩余训练',()=>{
 $('delay').value=String(state.delay??0);
 $('delay').onchange=()=>{state.delay=Number($('delay').value);write()};
 let sound=null,awaitingStart=lesson.start!==null&&lesson.start>Date.now();
-function elapsed(){
- if(lesson.start===null)return lesson.seconds;
- return Date.now()<lesson.start?null:Math.floor((Date.now()-lesson.start)/1000);
-}
+function elapsed(){return FitnessSession.elapsed(lesson,Date.now())}
 function startCue(){
  if(!sound||sound.state!=='running')return;
  const osc=sound.createOscillator(),gain=sound.createGain();osc.frequency.value=820;
  osc.connect(gain);gain.connect(sound.destination);gain.gain.value=.12;
  gain.gain.exponentialRampToValueAtTime(.001,sound.currentTime+.23);osc.start();osc.stop(sound.currentTime+.24);
 }
-function remainingRest(){
- return lesson.rest?Math.max(0,Math.ceil((lesson.rest.until-Date.now())/1000)):0;
-}
+function remainingRest(){return FitnessSession.remainingRest(lesson,Date.now())}
 function beginRest(from,to){
  const spec=restBetween(lesson.plan,from,to);if(!spec){delete lesson.rest;return null}
  const rows=Object.entries(state.sessions).sort(([a],[b])=>a.localeCompare(b)).flatMap(([d,s])=>s.logs.map(r=>({...r,day:d})));
@@ -519,18 +507,10 @@ function beginRest(from,to){
  spec.source=Number.isFinite(from.restSec)?'课表指定':spec.sec!==spec.baseSec?'历史间隔与实绩':'手册默认';
  const now=Date.now();lesson.rest={...spec,nextName:to.name,nextMethod:to.method,started:now,extra:0,until:now+spec.sec*1000};return {...spec,nextName:to.name,nextMethod:to.method};
 }
-function captureRest(at=Date.now(),reason='提前结束'){
- if(!lesson.rest)return;
- const rest=lesson.rest,row=lesson.logs.at(-1);
- if(row&&!row.skip)row.restAfter={...row.restAfter,kind:rest.kind,sec:rest.sec,baseSec:rest.baseSec,source:rest.source,nextName:rest.nextName,nextMethod:rest.nextMethod,adjustedSec:Math.round((rest.until-rest.started)/1000),actualSec:Math.max(0,Math.round((at-rest.started)/1000)),endedAt:new Date(at).toISOString(),endedBy:reason};
- delete lesson.rest;
-}
+function captureRest(at=Date.now(),reason='提前结束'){FitnessSession.captureRest(lesson,at,reason)}
 function endRest(){captureRest(Date.now(),'手动结束');write();tick()}
 function extendRest(delta=30){
- if(!lesson.rest)return;
- const until=Math.max(Date.now(),lesson.rest.until+delta*1000);
- lesson.rest.extra=Math.round((until-lesson.rest.started)/1000)-lesson.rest.sec;
- lesson.rest.until=until;write();tick();
+ if(FitnessSession.extendRest(lesson,delta,Date.now())){write();tick()}
 }
 function tick(){
  const left=remainingRest(),rest=lesson.rest;
@@ -553,8 +533,8 @@ function timerToggle(){
   if(remainingRest())return;
   const delay=Number($('delay').value);captureRest(Date.now(),'点击计时');
   if(delay){try{sound??=new AudioContext();sound.resume().catch(()=>{})}catch{}}
-  lesson.locked=true;lesson.start=Date.now()+delay*1000;lesson.seconds=null;awaitingStart=delay>0;
- }else{lesson.seconds=elapsed();lesson.start=null;awaitingStart=false}
+  FitnessSession.startTimer(lesson,delay,Date.now());awaitingStart=delay>0;
+ }else{FitnessSession.stopTimer(lesson,Date.now());awaitingStart=false}
  write();tick();
 }
 setInterval(tick,180);
@@ -627,8 +607,19 @@ function finishSet(skip){const a=active();if(!a)return;if(!skip&&remainingRest()
  for(const input of $('cardioSlot').querySelectorAll('input')){if(!skip&&!input.reportValidity())return;if(input.value)cardio[input.dataset.cardio]=Number(input.value)}
  if(lesson.rest)captureRest(Date.now(),'记组时结束（间隔参考）');
  const next=queue()[lesson.logs.length+1];const planned=skip?null:beginRest(a,next);
- lesson.locked=true;lesson.logs.push({restAfter:planned,id:crypto.randomUUID(),slotId:a.slotId,recordedAt:new Date().toISOString(),name:a.name,method:a.method,round:a.round,unit:currentBasis(a),...(skip?{kg:null}:measured(actualRig(),kind==='cardio'?0:kg.val())),recordKind:kind,...(a.warmup?{warmup:true}:{}),...(side?{side}:{}),...cardio,reps:skip||kind!=='reps'?null:rep.val(),seconds:skip?null:duration??elapsed(),skip});const row=lesson.logs.at(-1);if(lesson.setDrafts)delete lesson.setDrafts[a.slotId];if(!skip&&!a.warmup&&kind==='reps'){const context=actualContext(a),refs=executionReferences(a,context),advice=FitnessTraining.progression(a,refs.rows,row);if(advice&&['increase','observe','reduce'].includes(advice.kind))lesson.setFeedback={...advice,name:a.name,method:a.method,key:contextKey(a,context),row};else delete lesson.setFeedback;}lesson.start=null;lesson.seconds=null;if(write()){$('msg').textContent=skip?'已跳过本组。':'已保存本组。';render()}}
-function undo(){if(!lesson.logs.length)return;lesson.logs.pop();delete lesson.setFeedback;delete lesson.rest;lesson.start=null;lesson.seconds=null;if(write()){$('msg').textContent='已撤销上一组。';render()}}
+ const row=FitnessSession.recordSet(lesson,a,{
+  restAfter:planned,id:crypto.randomUUID(),recordedAt:new Date().toISOString(),unit:currentBasis(a),
+  load:skip?null:measured(actualRig(),kind==='cardio'?0:kg.val()),kind,side,cardio,
+  reps:skip||kind!=='reps'?null:rep.val(),seconds:skip?null:duration??elapsed(),skip,
+ });
+ if(!skip&&!a.warmup&&kind==='reps'){const context=actualContext(a),refs=executionReferences(a,context),advice=FitnessTraining.progression(a,refs.rows,row);if(advice&&['increase','observe','reduce'].includes(advice.kind))lesson.setFeedback={...advice,name:a.name,method:a.method,key:contextKey(a,context),row};else delete lesson.setFeedback;}
+ FitnessSession.clearTimer(lesson);
+ if(write()){$('msg').textContent=skip?'已跳过本组。':'已保存本组。';render()}
+}
+function undo(){
+ const removed=FitnessSession.undo(lesson);if(!removed)return;
+ if(write()){$('msg').textContent='已撤销上一组。';render()}
+}
 function showOverview(order,index){
  const groups=new Map(),groupKey=x=>JSON.stringify([x.itemIndex,x.name,x.method]);
  order.forEach((item,i)=>{const key=groupKey(item),entry=groups.get(key)??{item,total:0,done:0,skip:0,warmup:0,warmDone:0,firstPending:-1};
@@ -673,40 +664,7 @@ function backup(){
  a.href=url;a.download='训练存档-'+dateKey(new Date())+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
  $('backupStatus').textContent='已生成 JSON 存档。';
 }
-function validateArchive(raw){
- const doc=JSON.parse(raw),data=doc?.data;
- const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
- const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&dateKey(new Date(x+'T12:00:00'))===x;
- const str=x=>typeof x==='string'&&x.trim().length>0;
- const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
- const positive=x=>Number.isFinite(x)&&x>=0;
- const item=x=>obj(x)&&str(x.name)&&int(x.method,0,2)&&int(x.sets,1,30)&&(x.warmupSets==null||int(x.warmupSets,0,5))&&(x.kg==null||positive(x.kg))&&(x.restSec==null||positive(x.restSec));
- const plan=p=>obj(p)&&['传统组','循环'].includes(p.mode)&&Array.isArray(p.items)&&p.items.length>0&&p.items.every(item)&&
-  (p.focus==null||Array.isArray(p.focus)&&p.focus.every(a=>Object.hasOwn(areaMuscles,a)));
- const log=x=>obj(x)&&(x.rir==null||[0,1,2,'3+'].includes(x.rir))&&(x.pace==null||['稳定','掉速'].includes(x.pace))&&str(x.name)&&int(x.method,0,2)&&str(x.unit)&&typeof x.skip==='boolean'&&(x.skip||positive(x.kg)&&(['seconds','cardio'].includes(x.recordKind)?positive(x.seconds)&&x.seconds>0:int(x.reps,1,150)))&&(x.seconds==null||positive(x.seconds));
- function session(s){
-  if(!obj(s)||!plan(s.plan)||!Array.isArray(s.logs)||!s.logs.every(log))return false;
-  if(s.start!=null&&!positive(s.start)||s.seconds!=null&&!positive(s.seconds))return false;
-  if(s.runtimeQueue!=null&&(!Array.isArray(s.runtimeQueue)||!s.runtimeQueue.every(x=>item(x)&&str(x.unit)&&int(x.round,1,30))))return false;
-  if(s.runtimeQueue){const ids=s.runtimeQueue.map(x=>x.slotId).filter(Boolean);if(ids.some(x=>!str(x))||new Set(ids).size!==ids.length)return false;}
-   if(s.setDrafts!=null&&(!obj(s.setDrafts)||!Object.values(s.setDrafts).every(x=>obj(x)&&str(x.name)&&int(x.method,0,2)&&str(x.unit)&&['kg','lb'].includes(x.massUnit)&&positive(x.weight)&&int(x.quantity,0,3600))))return false;
-   const limit=s.runtimeQueue?.length??count(s.plan);
-  return s.logs.length<=limit&&(!s.rest||obj(s.rest)&&[s.rest.sec,s.rest.started,s.rest.until].every(positive)&&Number.isFinite(s.rest.extra));
- }
- if(doc?.format!=='fitness-mobile'||doc.version!==1||!obj(data)||!Array.isArray(data.actions)||!data.actions.every(x=>obj(x)&&str(x.name)&&str(x.unit))||
-  !Array.isArray(data.weights)||!data.weights.every(w=>obj(w)&&date(w.d)&&positive(w.kg)&&w.kg>0)||
-  !obj(data.sessions)||!Object.entries(data.sessions).every(([d,s])=>date(d)&&session(s))||
-  !obj(data.plans)||!Object.entries(data.plans).every(([d,p])=>date(d)&&plan(p))||!Array.isArray(data.templates)||!data.templates.every(plan))throw Error('格式或数据无效');
- if(data.restDays!=null&&(!obj(data.restDays)||!Object.entries(data.restDays).every(([d,v])=>date(d)&&v===true)))throw Error('休息日无效');
- if(data.loadSteps!=null&&(!obj(data.loadSteps)||!Object.values(data.loadSteps).every(x=>obj(x)&&['kg','lb'].includes(x.massUnit)&&positive(x.value)&&x.value>0&&x.value<=100)))throw Error('档距无效');
-  if(data.loadRefs!=null&&(!Array.isArray(data.loadRefs)||!data.loadRefs.every(x=>obj(x)&&str(x.key)&&date(x.date)&&positive(x.kg)&&x.kg>0&&str(x.source))))throw Error('标定无效');
- // Earlier v1 backups predate stable set identifiers.
- for(const ses of Object.values(data.sessions)){
-  ses.start??=null;ses.seconds??=null;
-  for(const row of ses.logs)row.id??=crypto.randomUUID();
- }
- return data;
-}
+function validateArchive(raw){return FitnessArchive.validateArchive(raw,{dateKey,areaMuscles,count,makeId:()=>crypto.randomUUID()})}
 function restoreArchive(raw){
  let recovered;
  try{recovered=validateArchive(raw)}catch{$('backupStatus').textContent='存档无效或版本不受支持，当前记录已保留。';return false}
@@ -740,17 +698,9 @@ function shiftDay(key,offset){
  const d=new Date(key+'T12:00:00');d.setDate(d.getDate()+offset);return dateKey(d);
 }
 function monday(key){return shiftDay(key,-((new Date(key+'T12:00:00').getDay()+6)%7))}
-function started(s){return !!s&&(s.locked||s.logs.length>0||s.start!=null||s.seconds!=null||!!s.runtimeQueue)}
+function started(s){return FitnessArchive.started(s)}
 let calendarDate=day,calendarMonth=false,editingDate=day;
-function putPlan(d,p){
- state.plans[d]=structuredClone(p);
- if(state.restDays)delete state.restDays[d];
- if(state.fitnessPlanVersions)delete state.fitnessPlanVersions[d];
- if(state.sessions[d]&&!started(state.sessions[d])){
-  state.sessions[d].plan=structuredClone(p);
-  delete state.sessions[d].fitnessPlanVersion;delete state.sessions[d].setDrafts;delete state.sessions[d].setFeedback;
- }
-}
+function putPlan(d,p){FitnessArchive.putPlan(state,d,p)}
 function saveCalendar(change){
  const before=structuredClone(state);change();
  if(write()){render();drawCalendar();return true}
