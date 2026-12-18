@@ -114,7 +114,8 @@
     }
     function restBetween(plan,from,to){
      if(!to)return null;
-     const circuit=plan.mode==='循环',wrap=circuit&&to.round>from.round;
+     const withinExtra=from.extra&&to.extra&&FitnessTraining.sameQueueMovement(from,to);
+     const circuit=plan.mode==='循环'&&!withinExtra,wrap=circuit&&to.round>from.round;
      const kind=wrap?'轮间':circuit&&from.name!==to.name?'站间':from.name===to.name?'组间':'换动作';
      if(Number.isFinite(from.restSec))return {kind,sec:from.restSec};
      let sec=baseRest(from);
@@ -130,18 +131,71 @@
     }
     function restText(sec){const m=Math.floor(sec/60),s=sec%60;return (m?m+' 分':'')+(s?s+' 秒':'')||'0 秒'}
     
-    function classify(plan,item,history){
+    function classify(plan,item,history,replacement){
      const profile=movementProfiles.get(item.name),areas=bodyAreas(item.name),focus=plan.focus||[];
-     const covered=new Set(plan.items.flatMap(x=>bodyAreas(x.name)));
+     const current=replacement?.order[replacement.at];
+     const replaces=(slot,index)=>index>=replacement.at&&slot.itemIndex===current.itemIndex&&slot.name===current.name&&slot.method===current.method;
+     const otherItems=replacement?replacement.order.filter((slot,index)=>!replaces(slot,index)):plan.items;
+     const covered=new Set(otherItems.flatMap(x=>bodyAreas(x.name)));
      const matched=areas.filter(a=>!focus.length||focus.includes(a)),fresh=matched.filter(a=>!covered.has(a));
-     const advice=evaluateAppend(plan,item);
+     let advice,sameArea=false;
+     if(replacement){
+      const {order}=replacement;
+      const proposed=order.map((slot,index)=>replaces(slot,index)?{...slot,...item,restSec:slot.name===item.name&&slot.method===item.method?slot.restSec:undefined}:slot);
+      sameArea=bodyAreas(current.name).some(area=>areas.includes(area));
+      advice={level:profile?0:3,reason:profile?'替换位置没有明显衔接冲突。':'动作标签待补，暂由你核对发力部位和姿势。'};
+      for(let index=1;index<proposed.length;index++){
+       const before=proposed[index-1],after=proposed[index];
+       if((before===order[index-1])===(after===order[index])||before.name===after.name)continue;
+       const pair=pairAdvice(before,after,plan);
+       if(pair.level>=advice.level)advice={...pair,context:before.name+' → '+after.name};
+      }
+     }else advice=evaluateAppend(plan,item);
      const recent=history.filter(h=>areas.some(a=>h.totals[a]));
-     const repeat=plan.items.some(x=>x.name===item.name);
-     const suitable=Boolean(profile&&matched.length&&advice.level<2&&!repeat&&item.name!=='坐姿杠铃颈后推举');
+     const repeat=otherItems.some(x=>x.name===item.name);
+     const aligned=replacement?sameArea||(focus.length&&matched.length):matched.length;
+     const suitable=Boolean(profile&&aligned&&advice.level<2&&!repeat&&item.name!=='坐姿杠铃颈后推举');
      const recentSets=recent.filter(h=>h.ago<=2).reduce((sum,h)=>sum+Math.max(...areas.map(a=>h.totals[a]||0)),0);
-     return {item,profile,areas,matched,fresh,advice,recent,repeat,suitable,recentSets};
+     return {item,profile,areas,matched,fresh,advice,recent,repeat,suitable,recentSets,sameArea};
     }
-    return {courseCode,ex,draft,count,asUnit,sequence,movementProfiles,pairAdvice,transitions,adviceLabels,evaluateAppend,areaMuscles,bodyAreas,scopeText,baseRest,restBetween,restText,classify,demanding,compound};
+    function suggestGymPlan({actions=getActions(),availableMovements,focus=[],history=[],mode='传统组',spacing,method=0}={}){
+     const plan={mode,focus,spacing,items:[]};
+     const candidates=gymActions(actions,availableMovements).map(action=>{
+      const kind=FitnessTraining.kind(action.name);
+      return {...ex(action.name,method),unit:action.unit,warmupSets:kind==='reps'?1:0,sets:kind==='cardio'?1:2};
+     }).filter(item=>classify(plan,item,[]).suitable);
+     const week=history.filter(day=>day.ago>=1&&day.ago<=7);
+     let frontier=[{items:[],score:0}],best=[];
+     for(let size=1;size<=(focus.length===1?4:5)&&frontier.length;size++){
+      const next=[];
+      for(const entry of frontier){
+       const preceding={...plan,mode:'传统组',items:entry.items};
+       for(const item of candidates){
+        const choice=classify(preceding,item,week);
+        if(!choice.suitable)continue;
+        const fatigue=choice.recent.reduce((sum,day)=>sum+Math.max(...choice.areas.map(area=>day.totals[area]||0))*(8-day.ago)/7*(day.actual===false?.5:1),0);
+        const quality=compound.has(item.name)?5:0;
+        const score=entry.score+choice.fresh.length*10+quality-fatigue-choice.advice.level*3-Number(!!choice.profile.conditional)*3+
+         (quality-fatigue)/(entry.items.length+1);
+        next.push({items:[...entry.items,item],score});
+       }
+      }
+      next.sort((left,right)=>right.score-left.score);
+      const compatible=next.find(entry=>transitions({...plan,items:entry.items}).every(edge=>
+       pairAdvice(entry.items[edge.from],entry.items[edge.to],plan).level<2));
+      if(compatible)best=compatible.items;
+      frontier=next.slice(0,24);
+     }
+     return best;
+    }
+    return {courseCode,ex,draft,count,asUnit,sequence,movementProfiles,pairAdvice,transitions,adviceLabels,evaluateAppend,areaMuscles,bodyAreas,scopeText,baseRest,restBetween,restText,classify,demanding,compound,suggestGymPlan};
   }
-  root.FitnessPlan={create};
+  function gymActions(actions,availableMovements){
+   const available=availableMovements==null?null:new Set(availableMovements),seen=new Set();
+   return actions.filter(action=>{
+    if(action.retired||seen.has(action.name)||available&&!available.has(action.name))return false;
+    seen.add(action.name);return true;
+   });
+  }
+  root.FitnessPlan={create,gymActions};
 })(globalThis);

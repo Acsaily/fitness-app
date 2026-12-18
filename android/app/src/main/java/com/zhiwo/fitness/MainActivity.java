@@ -86,7 +86,7 @@ public class MainActivity extends Activity {
                 try {
                     if (PAGE.equals(req.getUrl().toString()))
                         return new WebResourceResponse("text/html","UTF-8",getAssets().open("index.html"));
-                    for (String script : new String[]{"fitness-catalog.js", "fitness-training.js", "fitness-session.js", "fitness-archive.js", "fitness-plan.js"}) {
+                    for (String script : new String[]{"fitness-catalog.js", "fitness-training.js", "fitness-session.js", "fitness-voice.js", "fitness-archive.js", "fitness-plan.js"}) {
                         if (("https://workout.invalid/" + script).equals(req.getUrl().toString()))
                             return new WebResourceResponse("application/javascript", "UTF-8", getAssets().open(script));
                     }
@@ -102,9 +102,6 @@ public class MainActivity extends Activity {
                         new AlertDialog.Builder(MainActivity.this).setTitle("动作与变式").setMessage(readText(in))
                             .setPositiveButton("关闭",null).show();
                     } catch(IOException e) {message("无法打开动作说明");}
-                } else if("https".equals(uri.getScheme())) {
-                    try {startActivity(new Intent(Intent.ACTION_VIEW,uri));}
-                    catch(android.content.ActivityNotFoundException e){message("未找到浏览器");}
                 }
                 return true;
             }
@@ -215,10 +212,10 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
-        if(ready)web.evaluateJavascript("if(dateKey(new Date())!==day)location.reload();else tick();",null);
+        if(ready)web.evaluateJavascript("if(checkDay())tick();",null);
     }
     @Override public void onBackPressed(){
-        web.evaluateJavascript("(function(){const ds=document.querySelectorAll('dialog[open]');if(ds.length){ds[ds.length-1].close();return true}if(document.getElementById('gym').hidden){tab('gym');return true}return false})()",r->{if(!"true".equals(r))moveTaskToBack(true);});
+        web.evaluateJavascript("handleBack()",r->{if(!"true".equals(r))moveTaskToBack(true);});
     }
     @Override protected void onDestroy(){
         web.removeJavascriptInterface("WorkoutDevice");web.destroy();super.onDestroy();

@@ -10,22 +10,15 @@ main{padding-bottom:30px}.layout{display:grid;grid-template-columns:minmax(0,1.5
 <section id="catalog" hidden><div class="row sectionhead"><h2>动作库</h2><span id="libCount" class="small"></span></div><div class="panel"><form class="lib-add" id="addAction"><input id="customName" placeholder="新动作名称" aria-label="新动作名称" maxlength="32" required><select id="customUnit" aria-label="重量口径"></select><button class="primary">添加动作</button></form><p id="libstatus" role="status"></p><div class="catalog" id="librows"></div></div></section>
 <section id="stats" hidden><div class="row sectionhead"><h2>统计趋势</h2></div><section class="panel"><h2>人体肌群分布</h2><div id="desktopMuscleMap"></div></section><div id="fitnessStats" style="--fitness-stats-paper:#161d18;--fitness-stats-accent:#b1a16d"></div></section>
 <section id="templatePage" hidden><div class="row sectionhead"><h2>模板编辑</h2><button onclick="selectTemplate(-1)">新建模板</button></div><div class="template-layout"><div class="panel"><h3>我的模板</h3><div id="templateList"></div></div><div class="panel"><div class="row"><h3>编排内容</h3><button class="primary" onclick="saveTemplate()">保存模板</button></div><div id="templateEditor"></div><p id="templateStatus" role="status" class="status"></p></div></div></section></main>
-<dialog id="recordDialog"><form id="recordForm"><div class="row"><h2>补记一组</h2><button type="button" onclick="closeDlg('recordDialog')">取消</button></div><div class="small-fields"><label>训练日期<input type="date" id="actualDate" required></label><label>动作<select id="actualMove"></select></label><label>组内方法<select id="actualMethod"></select></label><div id="recordQuality"></div><div class="rigControls" id="actualRig"></div><label><span id="actualUnit"></span><input type="number" min="0" max="500" step=".5" id="actualKg" required></label><label><span id="actualRepsLabel">实际次数</span><input type="number" min="1" max="150" id="actualReps" required></label></div><button class="primary">保存实绩</button></form></dialog>
+<dialog id="recordDialog"><form id="recordForm"><div class="row"><h2>补记一组</h2><button type="button" onclick="closeDlg('recordDialog')">取消</button></div><div class="small-fields"><label>训练日期<input type="date" id="actualDate" required></label><label>动作<select id="actualMove"></select></label><label>组内方法<select id="actualMethod"></select></label><div id="recordQuality"></div><div class="rigControls" id="actualRig"></div><label><span id="actualUnit"></span><input type="number" min="0" max="500" step="0.01" inputmode="decimal" id="actualKg" required></label><label><span id="actualRepsLabel">实际次数</span><input type="number" min="1" max="150" id="actualReps" required></label></div><button class="primary">保存实绩</button></form></dialog>
 <link rel="stylesheet" href="fitness-desktop-stats.css">
 <script src="fitness-stats-model.js"></script>
 <script src="fitness-desktop-stats.js"></script>
 <script src="fitness-catalog.js"></script><script src="fitness-training.js"></script><script src="fitness-plan.js"></script><script>const KEY='training.desk.preview.v1';const $=id=>document.getElementById(id);
-const desk=window.frameElement?.fitnessWorkbench??null;
-const initialDesk=desk?.snapshot();
-const published=new Map((initialDesk?.plans||[]).map(entry=>[entry.day,entry]));
 const modes=['8 秒短组力量','增肌','40 秒力量耐力'];
 const defaults=['硬拉','哑铃推举','杠铃深蹲','反握高位下拉','哑铃肩举','俯身哑铃飞鸟','对握引体向上','山羊挺身','坐姿杠铃颈前推举','屈臂撑','举腿','坐姿杠铃颈后推举'].map((name,i)=>({name,unit:['杠铃总重','哑铃单只','杠铃总重','器械配重','哑铃单只','哑铃单只','额外负重','额外负重','杠铃总重','额外负重','额外负重','杠铃总重'][i]}));
 const unitOptions=['杠铃总重','哑铃单只','器械配重','额外负重','辅助重量','每侧挂片','机台总载荷','有氧时长'];
 const today=new Date();function dateKey(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
-const demoLinks={
- '正手高位下拉':[['正手图解','https://www.strengthlog.com/lat-pulldown-with-pronated-grip/']],
- '坐姿器械推胸':[['通用图解','https://www.strengthlog.com/machine-chest-press/'],['上斜演示','https://www.youtube.com/watch?v=UKPBc1BWRzw'],['下斜演示','https://www.youtube.com/watch?v=V0vu5fnvSvY']]
-};
 function withNewActions(data){
  for(const move of window.FitnessCatalog||[]){
   const existing=data.actions.find(x=>x.name===move.name);
@@ -36,8 +29,7 @@ function withNewActions(data){
 }
 function demos(name){
  const box=node('span',undefined,'exerciseDemos');
- const move=(window.FitnessCatalog||[]).find(m=>m.name===name);if(move&&!desk){const local=node('a','本地图解');local.href='视频演示/动作离线手册.html#'+move.id;local.target='_blank';local.rel='noopener';box.append(local)}
- for(const [title,url] of (Object.hasOwn(demoLinks,name)?demoLinks[name]:(window.FitnessCatalog||[]).find(m=>m.name===name)?.links||[])){const a=node('a',title+' ↗');a.href=url;a.rel='noopener';a.target=window.WorkoutDevice?'_self':'_blank';box.append(a)}
+ const move=(window.FitnessCatalog||[]).find(m=>m.name===name);if(move){const local=node('a','本地目录');local.href='guides/movements.html#'+move.id;local.target='_blank';local.rel='noopener';box.append(local)}
  return box;
 }
 function equipmentControls(host,name,change,initial={}){
@@ -74,7 +66,7 @@ function loadIn(row,unit){
  if(row.rawLoad!=null&&(row.massUnit||'kg')===unit)return row.rawLoad;
  return unit==='lb'?row.kg/kiloPerPound:row.kg;
 }
-function halfStep(value){return Math.round(value*2)/2}
+function preciseLoad(value){return Number(value.toFixed(2))}
 function timedEndurance(r){return Number.isFinite(r.seconds)&&r.seconds>=35&&r.seconds<=45}
 function progressionNote(r){
  if(r.method===1&&r.rir!=null)return ' · 历史余力 '+r.rir+' 次';
@@ -98,19 +90,19 @@ function matchingLoad(date,item,unit,rig){
 function startLoadField(item,host){
  const section=node('div',undefined,'startload'),controls=node('div',undefined,'rigControls'),input=node('input'),hint=node('small',undefined,'cue');
  let unit=item.unit||asUnit(item.name);const d=editorDate(host)||dateKey(today);
- input.type='number';input.min=0;input.step=.5;
+ input.type='number';input.inputMode='decimal';input.min=0;input.step=.01;
  const get=equipmentControls(controls,item.name,onChange,{rig:item.rig,massUnit:item.massUnit,through:d,planning:true});
  function show(){
   const meta=get(),ref=matchingLoad(d,item,unit,meta.rig);
   input.max=meta.massUnit==='lb'?1102.5:500;
-  input.value=item.kg==null?'':halfStep(loadIn(item,meta.massUnit));
-  input.placeholder=ref?String(halfStep(loadIn(ref.row,meta.massUnit))):'选填';
+  input.value=item.kg==null?'':preciseLoad(loadIn(item,meta.massUnit));
+  input.placeholder=ref?String(preciseLoad(loadIn(ref.row,meta.massUnit))):'选填';
   hint.textContent=ref?'自动承接 · '+ref.d+' · '+ref.source+' '+showLoad(ref.row)+' × '+ref.row.reps+' 次'+progressionNote(ref.row):'首次练习可填；有同条件实绩后自动承接。';
  }
  function onChange(rigChanged){
   const meta=get();
   if(rigChanged){item.kg=null;delete item.rawLoad}
-  else if(item.kg!=null)item.rawLoad=halfStep(loadIn(item,meta.massUnit));
+  else if(item.kg!=null)item.rawLoad=preciseLoad(loadIn(item,meta.massUnit));
   Object.assign(item,meta);
   if(item.kg!=null&&item.rawLoad!=null)item.kg=measured(meta,item.rawLoad).kg;
   show();
@@ -129,40 +121,23 @@ function startLoadField(item,host){
 function measured(meta,value){return {...meta,rawLoad:value,kg:meta.massUnit==='lb'?Math.round(value*0.45359237*10000)/10000:value}}
 function showLoad(x){return (x.rig?x.rig+' · ':'')+x.unit+' '+(x.rawLoad??x.kg)+' '+(x.massUnit||'kg')}
 
-function incomingSessions(rows){
- const sessions={};
- for(const row of rows){
-  const session=sessions[row.day]??={logs:[]};
-  session.logs.push({
-   id:row.sourceId||row.id,name:row.name,method:row.method,unit:row.loadBasis,rig:row.rig,massUnit:row.massUnit,
-   rawLoad:row.load,kg:row.load==null?null:row.massUnit==='lb'?row.load*0.45359237:row.load,
-   reps:row.reps,skip:row.skipped,seconds:row.seconds,recordKind:row.recordKind,warmup:row.warmup,restAfter:row.restAfter,side:row.side,distanceKm:row.distanceKm,
-  });
- }
- return sessions;
-}
-function draftData(){return {actions:state.actions,plans:state.plans,templates:state.templates}}
 function read(){
  const empty={actions:structuredClone(defaults),plans:{},templates:[],sessions:{},weights:[]};
- if(desk)return withNewActions({...empty,...initialDesk.workspace,sessions:incomingSessions(initialDesk.rows),initialized:true});
  const raw=localStorage.getItem(KEY);
  return withNewActions(raw?JSON.parse(raw):empty);
 }
 let state;try{state=read()}catch{alert('无法读取本地数据，请检查浏览器存储。');throw Error('storage')}
-let savedDrafts=desk?structuredClone(draftData()):null,saving=false;
-async function write(){
- if(!desk){
-  try{localStorage.setItem(KEY,JSON.stringify(state));return true}
-  catch{alert('浏览器未能保存数据。请保持本页打开并检查存储空间。');return false}
- }
- saving=true;
+let savedState=structuredClone(state);
+function write(){
  try{
-  const current=structuredClone(draftData());
-  await desk.save(current);savedDrafts=current;return true;
- }catch(error){
-  Object.assign(state,structuredClone(savedDrafts));
-  alert('草稿保存未完成。'+String(error));return false;
- }finally{saving=false}
+  localStorage.setItem(KEY,JSON.stringify(state));
+  savedState=structuredClone(state);
+  return true;
+ }catch{
+  state=structuredClone(savedState);
+  alert('浏览器未能保存数据。请检查存储空间后重试。');
+  return false;
+ }
 }
 function node(tag,txt,cls){const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(label,fn,cls){const b=node('button',label,cls);b.type='button';b.onclick=fn;return b}
@@ -181,16 +156,6 @@ function methodEvidence(){
  details.append(node('p','研究测量的是次数和速度。页面的推荐档位属于编排经验规则，个人负荷、余力、动作熟练度和当日不适仍需现场判断。动作出现疼痛时先停下。'));
  details.append(node('p','全身或分部位是分配每周训练量的两种方式。在周训练量相近的试验中，两种安排均能提升力量。隔日酸痛不能用乳酸堆积来判断；近期训练和今天热身的表现更适合辅助排课。'));
  details.append(node('p','休息秒数为本产品执行起点。按手册，短组优先保证速度，硬拉和深蹲等动作留更长时间；增肌组兼顾下一组可完成的次数，40 秒组参考配速是否恢复。循环区分换站与换轮，手选时长优先。'));
- const sources=[
- ['等量全身与分部位训练试验','https://pubmed.ncbi.nlm.nih.gov/34468591/'],
- ['1 分钟与 3 分钟组间休息试验','https://pubmed.ncbi.nlm.nih.gov/26605807/'],
- ['乳酸与延迟性酸痛实验','https://pubmed.ncbi.nlm.nih.gov/27409551/'],
- ['顺序与休息对重复次数的影响','https://pubmed.ncbi.nlm.nih.gov/20508461/'],
- ['循环课中先后顺序与实际次数','https://www.scielo.br/j/rbcdh/a/PrgTKrhBsgGDpchHQjZ6cDR/?lang=en'],
- ['交替或集中编排与速度下降','https://www.mdpi.com/2075-4663/14/4/141'],
- ['常规与罗马尼亚硬拉的实测差异','https://pubmed.ncbi.nlm.nih.gov/30662500/'],
- ['项目动作与变式对照','视频演示/README.md']];
- sources.forEach(([title,url])=>{const a=node('a',title);a.href=url;a.target='_blank';a.rel='noopener';details.append(a)});
  return details;
 }
 function editorDate(host){return host.id==="editor"?selected:null}
@@ -314,57 +279,18 @@ function valid(host,p){if(!p.items.length){alert('请至少添加一个动作。
 let selected=dateKey(today),monthDate=new Date(today.getFullYear(),today.getMonth(),1),working,baseline;
 function sample(){const p=draft();p.name='全身 A · 示例';return p}
 if(!state.initialized){const p=sample(),q=draft();q.name='循环 B · 示例';q.mode='循环';state.templates=[p,q];for(const [offset,s] of [[0,p],[3,q],[7,p]]){let d=new Date(today);d.setDate(d.getDate()+offset);state.plans[dateKey(d)]=structuredClone(s)}state.initialized=true;write()}
-function storedPlan(day){return state.plans[day]||published.get(day)?.plan}
-function loadDay(){working=structuredClone(storedPlan(selected)||{name:'新训练课',mode:'传统组',items:[]});baseline=JSON.stringify(working);$('when').textContent=selected;$('msg').textContent='';$('publishReview')?.remove();refreshEditor();calendar();showReceipt();if($('plannerMusclePanel')?.open)refreshMuscleMaps()}
+function storedPlan(day){return state.plans[day]}
+function loadDay(){working=structuredClone(storedPlan(selected)||{name:'新训练课',mode:'传统组',items:[]});baseline=JSON.stringify(working);$('when').textContent=selected;$('msg').textContent='';refreshEditor();calendar();if($('plannerMusclePanel')?.open)refreshMuscleMaps()}
 function refreshEditor(){editor($('editor'),working,refreshEditor)}
-function choose(k){if(saving||working&&JSON.stringify(working)!==baseline&&!confirm('离开后将放弃尚未保存的编排，继续？'))return;selected=k;const d=new Date(k+'T12:00:00');monthDate=new Date(d.getFullYear(),d.getMonth(),1);loadDay()}
+function choose(k){if(working&&JSON.stringify(working)!==baseline&&!confirm('离开后将放弃尚未保存的编排，继续？'))return;selected=k;const d=new Date(k+'T12:00:00');monthDate=new Date(d.getFullYear(),d.getMonth(),1);loadDay()}
 function move(n){choose(dateKey(new Date(monthDate.getFullYear(),monthDate.getMonth()+n,1)))}
 function calendar(){const y=monthDate.getFullYear(),m=monthDate.getMonth();$('month').textContent=y+' 年 '+(m+1)+' 月';const grid=$('grid');grid.replaceChildren();const gap=(new Date(y,m,1).getDay()+6)%7;for(let j=0;j<gap;j++)grid.append(node('span','','blank'));let lessons=0,sets=0;const end=new Date(y,m+1,0).getDate();for(let d=1;d<=end;d++){const k=dateKey(new Date(y,m,d)),p=storedPlan(k),b=btn('',()=>choose(k),selected===k?'selected':'');b.setAttribute('aria-label',k+' '+(p?courseCode(p)+' · '+scopeText(p):'未排课'));b.append(node('span',d,'mono'));if(p){lessons++;sets+=count(p);b.append(node('span',courseCode(p)+(p.name?.includes('示例')?' · 示例':''),'event '+(p.mode==='循环'?'circuit':'')),node('small',scopeText(p),'calendarFocus'))}b.classList.toggle('today',k===dateKey(today));grid.append(b)}$('total').textContent=lessons;$('settotal').textContent=sets+' 个计划组'}
-async function saveDay(){if(saving||!valid($('editor'),working))return;if(!desk&&state.plans[selected]&&JSON.stringify(state.plans[selected])!==JSON.stringify(working)){
+async function saveDay(){if(!valid($('editor'),working))return;if(state.plans[selected]&&JSON.stringify(state.plans[selected])!==JSON.stringify(working)){
  (state.planVersions??=[]).push({date:selected,savedAt:new Date().toISOString(),plan:structuredClone(state.plans[selected])});
-}const draft=structuredClone(working);state.plans[selected]=draft;if(await write()){baseline=JSON.stringify(draft);calendar();$('msg').textContent=(desk?'草稿已保存 · ':'已保存到 ')+selected}}
-async function clearDay(){if(saving||!confirm(desk?'清空所选日期的草稿？手机课表保留。':'清空所选日期的编排？已保存的课模板会保留。'))return;if(!desk&&state.plans[selected])(state.planVersions??=[]).push({date:selected,savedAt:new Date().toISOString(),plan:structuredClone(state.plans[selected])});delete state.plans[selected];if(await write())loadDay()}
-async function asTemplate(){if(saving||!valid($('editor'),working))return;state.templates.push(structuredClone(working));if(await write()){refreshTemplatePicker();$('msg').textContent='已加入课模板'}}
+}const draft=structuredClone(working);state.plans[selected]=draft;if(await write()){baseline=JSON.stringify(draft);calendar();$('msg').textContent='已保存到 '+selected}}
+async function clearDay(){if(!confirm('清空所选日期的编排？已保存的课模板会保留。'))return;if(state.plans[selected])(state.planVersions??=[]).push({date:selected,savedAt:new Date().toISOString(),plan:structuredClone(state.plans[selected])});delete state.plans[selected];if(await write())loadDay()}
+async function asTemplate(){if(!valid($('editor'),working))return;state.templates.push(structuredClone(working));if(await write()){refreshTemplatePicker();$('msg').textContent='已加入课模板'}}
 
-let receipt=null;
-function showReceipt(){
- if(!receipt)return;
- const entry=published.get(selected);
- if(!entry){receipt.textContent='这一天还没有发布课表。';return}
- const destination=initialDesk.mobileTestEnabled ? (entry.receivedAtMs?'手机已收取':'等待手机收取') : '已发布到实验账本';
- receipt.textContent='课表第 '+entry.version+' 版 · '+destination;
-}
-function publishDay(){
- const plan=state.plans[selected];
- if(saving||!plan||JSON.stringify(working)!==baseline){$('msg').textContent='请先保存当日草稿。';return}
- if($('publishReview')){$('publishReview').scrollIntoView({block:'nearest'});return}
- const day=selected,expectedVersion=published.get(day)?.version??0;
- const panel=node('section',undefined,'fitness-publish-review'),review=node('ul'),status=node('p');
- panel.id='publishReview';
- status.setAttribute('role','status');
- for(const item of plan.items){
-  const load=item.kg==null?'起练重量待定':showLoad({...item,unit:item.unit||asUnit(item.name)});
-  const rest=item.restSec==null?'按动作自动安排休息':'休息 '+restText(item.restSec);
-  const target=item.target==null?'':' · 参考 '+item.target+' 次';
-  review.append(node('li',item.name+' · '+modes[item.method]+' · '+item.sets+' 组'+target+' · '+load+' · '+rest));
- }
- const cancel=btn('返回核对',()=>panel.remove());
- const destination=initialDesk.daily?'确认发布到手机':initialDesk.mobileTestEnabled?'确认发布到实验手机':'确认发布到实验账本';
- const confirmSend=btn(destination,async()=>{
-  if(saving||state.plans[day]!==plan||JSON.stringify(working)!==baseline){
-   status.textContent='草稿有变化，请保存后重新核对。';return;
-  }
-  cancel.disabled=confirmSend.disabled=true;
-  try{
-   const result=await desk.publish({day,expectedVersion,plan});
-   published.set(day,result);showReceipt();panel.remove();
-  }catch(error){status.textContent=String(error)}
-  finally{cancel.disabled=confirmSend.disabled=false}
- },'primary');
- panel.append(node('h3','核对要发布的课表'),node('p',day+' · '+plan.name+' · '+scopeText(plan)+' · 第 '+(expectedVersion+1)+' 版'),review,status,cancel,confirmSend);
- document.querySelector('.edit-actions').after(panel);
- requestAnimationFrame(()=>panel.scrollIntoView({block:'nearest'}));
-}
 function refreshTemplatePicker(){
  const picker=$('pickTemplate');
  const placeholder=new Option(state.templates.length?'套用模板':'暂无模板','');
@@ -396,13 +322,13 @@ function renderLibrary(){
  for(const x of available){
   const row=node('div',undefined,'row libraryrow'),title=node('div');title.append(node('b',x.name),node('small',x.unit),demos(x.name));
   row.append(title,btn('移除',async()=>{
-   if(saving||!confirm('将「'+x.name+'」移出动作库？已排课程仍保留该动作。'))return;
+   if(!confirm('将「'+x.name+'」移出动作库？已排课程仍保留该动作。'))return;
    x.retired=true;if(await write()){renderLibrary();refreshEditor();if(templateDraft)renderTemplate()}
   },'quiet'));$('librows').append(row);
  }
 }
 $('addAction').onsubmit=async e=>{
- e.preventDefault();if(saving)return;const name=$('customName').value.trim(),unit=$('customUnit').value;
+ e.preventDefault();const name=$('customName').value.trim(),unit=$('customUnit').value;
  const old=state.actions.find(x=>x.name===name);
  if(!name||old&&!old.retired){$('libstatus').textContent='请输入新的动作名称。';return}
  if(old&&old.unit!==unit){$('libstatus').textContent='这个名称已有历史记录，请沿用原口径「'+old.unit+'」或换一个名称。';return}
@@ -420,7 +346,7 @@ function renderTemplate(){
  editor($('templateEditor'),templateDraft,renderTemplate);
 }
 async function saveTemplate(){
- if(saving||!valid($('templateEditor'),templateDraft))return;
+ if(!valid($('templateEditor'),templateDraft))return;
  const index=templateIndex<0?state.templates.length:templateIndex;
  const draft=structuredClone(templateDraft);
  state.templates[index]=draft;
@@ -443,7 +369,7 @@ function newRecord(){
  let shownMass='kg';function update(rigChanged){
   const unit=actualRig().massUnit||'kg',input=$('actualKg');input.max=unit==='lb'?1102.5:500;
   $('actualUnit').textContent=asUnit(name)+' / '+unit;
-  if(rigChanged)input.value='';else if(input.value!==''&&shownMass!==unit)input.value=halfStep(loadIn(measured({massUnit:shownMass},Number(input.value)),unit));
+  if(rigChanged)input.value='';else if(input.value!==''&&shownMass!==unit)input.value=preciseLoad(loadIn(measured({massUnit:shownMass},Number(input.value)),unit));
   shownMass=unit;
  }
  actualRig=equipmentControls($('actualRig'),name,update);update();
@@ -458,9 +384,18 @@ $('recordForm').onsubmit=async e=>{
 };
 let statsAnchor=dateKey(today);
 const statistics=window.FitnessDesktopStats.mount($('fitnessStats'),{
- today:dateKey(today),onAdd:desk?undefined:newRecord,onPeriodChange:(start,end)=>{statsAnchor=end>dateKey(today)?dateKey(today):end;if($('desktopMuscleMap'))FitnessTraining.mountMuscleMap($('desktopMuscleMap'),{data:days=>desktopMuscleData(days,statsAnchor),onPlan:planDesktopMuscle})},emptyMessage:'这段时间暂无训练实绩，可以补记一组。'
+ today:dateKey(today),onAdd:newRecord,onPeriodChange:(start,end)=>{statsAnchor=end>dateKey(today)?dateKey(today):end;if($('desktopMuscleMap'))FitnessTraining.mountMuscleMap($('desktopMuscleMap'),{data:days=>desktopMuscleData(days,statsAnchor),onPlan:planDesktopMuscle})},emptyMessage:'这段时间暂无训练实绩，可以补记一组。'
 });
-function desktopMuscleData(days,forDate){const now=dateKey(today),anchor=forDate||selected||now,startDate=new Date(anchor+'T12:00:00');startDate.setDate(startDate.getDate()-(days===7?(startDate.getDay()+6)%7:27));const start=dateKey(startDate),endDate=new Date(start+'T12:00:00');endDate.setDate(endDate.getDate()+days-1);const end=dateKey(endDate),rows=[],plans=[];for(const [d,session] of Object.entries(state.sessions))if(d>=start&&d<=end)rows.push(...session.logs.map(r=>({...r,day:d})));for(const d of new Set([...Object.keys(state.plans),...published.keys()]))if(d>=start&&d<=end){const p=state.plans[d]||published.get(d)?.plan;if(p)plans.push(...p.items)}return {rows,plans,profiles:movementProfiles,start,end}}
+function desktopMuscleData(days,forDate){
+ const anchor=forDate||selected||dateKey(today),startDate=new Date(anchor+'T12:00:00');
+ startDate.setDate(startDate.getDate()-(days===7?(startDate.getDay()+6)%7:27));
+ const start=dateKey(startDate),endDate=new Date(start+'T12:00:00');
+ endDate.setDate(endDate.getDate()+days-1);
+ const end=dateKey(endDate),rows=[],plans=[];
+ for(const [date,session] of Object.entries(state.sessions))if(date>=start&&date<=end)rows.push(...session.logs.map(row=>({...row,day:date})));
+ for(const [date,plan] of Object.entries(state.plans))if(date>=start&&date<=end)plans.push(...plan.items);
+ return {rows,plans,profiles:movementProfiles,start,end};
+}
 function planDesktopMuscle(name){openView('schedule');$('editor').dataset.targetMuscle=name;refreshEditor();$('editor').scrollIntoView({block:'start'})}
 function refreshMuscleMaps(){if($('desktopMuscleMap'))FitnessTraining.mountMuscleMap($('desktopMuscleMap'),{data:days=>desktopMuscleData(days,statsAnchor),onPlan:planDesktopMuscle});if($('plannerMusclePanel')?.open)FitnessTraining.mountMuscleMap($('plannerMuscleMap'),{data:desktopMuscleData,onPlan:planDesktopMuscle})}
 $('plannerMusclePanel')?.addEventListener('toggle',refreshMuscleMaps);
@@ -469,20 +404,5 @@ function renderStats(){
   day,number:index+1,name:row.name,method:row.method,loadBasis:row.unit,load:row.rawLoad??row.kg,
   massUnit:row.massUnit||'kg',rig:row.rig,reps:row.reps,skipped:row.skip,seconds:row.seconds,recordKind:row.recordKind,warmup:row.warmup,restAfter:row.restAfter,side:row.side,distanceKm:row.distanceKm,
  }))));
-}
-if(desk){
- document.body.classList.add('fitness-planner-embedded');
- document.querySelector('[data-view="stats"]').hidden=true;
- document.querySelector('.savebar button').textContent='保存草稿';
- document.querySelector('.edit-actions .danger').textContent='清空当日草稿';
- document.querySelector('.edit-actions').prepend(btn('检查并发布课表',publishDay,'primary'));
- receipt=node('p',undefined,'status');receipt.setAttribute('role','status');$('msg').after(receipt);
- desk.subscribe(data=>{
-  published.clear();
-  for(const entry of data.plans)published.set(entry.day,entry);
-  state.sessions=incomingSessions(data.rows);calendar();showReceipt();refreshMuscleMaps();
- });
- const main=document.querySelector('main');
- new ResizeObserver(()=>desk.resize(main.offsetTop+main.offsetHeight)).observe(main);
 }
 loadDay();openView('schedule');</script></body></html>

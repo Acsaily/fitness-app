@@ -2,6 +2,17 @@
 window.FitnessTraining = {
   kind(name) { return (window.FitnessCatalog||[]).find(m=>m.name===name)?.recordKind||'reps'; },
   canonicalBasis(unit) { return unit==='器械'?'器械配重':unit; },
+  loadIn(row, unit) {
+    if (row.rawLoad != null && (row.massUnit || 'kg') === unit) return row.rawLoad;
+    return unit === 'lb' ? row.kg / 0.45359237 : row.kg;
+  },
+  halfStep(value) { return Math.round(value * 2) / 2; },
+  decimal(value, min, max) {
+    const text=String(value).trim();
+    if(!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(text))return null;
+    const number=Number(text);
+    return Number.isFinite(number)&&number>=min&&number<=max?number:null;
+  },
   basisChoices(name, unit) {
     if (name.startsWith('史密斯')) return [...new Set([unit,'每侧挂片','机台总载荷'])];
     if (unit === '器械配重' || unit === '每侧挂片' || unit === '机台总载荷') return [...new Set([unit,'器械配重','每侧挂片','机台总载荷'])];
@@ -59,8 +70,32 @@ window.FitnessTraining = {
 
 // The plan slot survives execution reordering; a completed log keeps its existing ID.
 Object.assign(window.FitnessTraining, {
+  sameLoadContext(row, item, context) {
+    return row.name === item.name && row.method === item.method &&
+      (row.gymId || '') === (context.gymId || '') &&
+      (row.rigId || '') === (context.rigId || '') &&
+      this.canonicalBasis(row.unit) === this.canonicalBasis(context.unit) &&
+      (row.rig || '未标机台') === (context.rig || '未标机台') &&
+      (row.side || '') === (context.side || '');
+  },
   compatibleRows(rows, item, context) {
-    return rows.filter(r => !r.skip && !r.warmup && (r.recordKind || 'reps') === 'reps' && r.reps > 0 && Number.isFinite(r.kg) && r.name === item.name && r.method === item.method && this.canonicalBasis(r.unit) === this.canonicalBasis(context.unit) && (r.rig || '未标机台') === (context.rig || '未标机台') && (r.side || '') === (context.side || ''));
+    return rows.filter(r => !r.skip && !r.warmup && (r.recordKind || 'reps') === 'reps' && r.reps > 0 && Number.isFinite(r.kg) && this.sameLoadContext(r, item, context));
+  },
+  warmupLoad(sessions, day, item, context, plan) {
+    let latestDay = '', maximum = null;
+    for (const [date, { logs }] of Object.entries(sessions)) {
+      if (date >= day || date < latestDay) continue;
+      for (const row of logs) {
+        if (row.skip || row.warmup || !Number.isFinite(row.kg) || !this.sameLoadContext(row, item, context)) continue;
+        if (date > latestDay || row.kg > maximum.kg) {
+          latestDay = date;
+          maximum = row;
+        }
+      }
+    }
+    const reference = maximum || plan;
+    const base = reference ? this.loadIn(reference, context.massUnit) : null;
+    return { day: latestDay, base, weight: this.halfStep((base ?? 0) * 0.625) };
   },
   progression(item, rows, row) {
     if (!row || row.skip || row.warmup || this.kind(item.name) !== 'reps') return null;
@@ -84,11 +119,107 @@ Object.assign(window.FitnessTraining, {
       seen.add(id);return {...row,slotId:id};
     });
   },
+  sameQueueMovement(left, right) {
+    return left.itemIndex===right.itemIndex&&left.name===right.name&&left.method===right.method;
+  },
+  groupDayLogs(logs) {
+    const groups=[];
+    for(const row of logs){
+      let group=groups.at(-1);
+      if(!group||group.name!==row.name||group.method!==row.method){
+        group={name:row.name,method:row.method,rows:[],warmups:0,skipped:0};
+        groups.push(group);
+      }
+      group.rows.push(row);
+      if(row.skip)group.skipped++;
+      else if(row.warmup)group.warmups++;
+    }
+    return groups;
+  },
+  correctLoggedSet(row, {rawLoad, quantity}) {
+    if(!row?.id||row.skip)return null;
+    const kind=row.recordKind||'reps',max=kind==='seconds'?3600:kind==='cardio'?180:150;
+    if(!Number.isFinite(quantity)||quantity<=0||quantity>max||(kind!=='cardio'&&!Number.isInteger(quantity)))return null;
+    if(kind==='seconds'||kind==='cardio'){
+      const seconds=kind==='cardio'?Math.round(quantity*60):quantity;
+      return seconds>0?{...row,seconds}:null;
+    }
+    const massUnit=row.massUnit==='lb'?'lb':'kg';
+    if(!Number.isFinite(rawLoad)||rawLoad<0||rawLoad>(massUnit==='lb'?1102.5:500))return null;
+    return {...row,massUnit,rawLoad,kg:massUnit==='lb'?Math.round(rawLoad*0.45359237*10000)/10000:rawLoad,reps:quantity};
+  },
+  appendMovement(order, completed, item, idPrefix) {
+    const {sets,warmupSets}=item;
+    if(!Number.isInteger(sets)||sets<1||sets>15||!Number.isInteger(warmupSets)||warmupSets<0||warmupSets>5)return order;
+    const current=order[completed];
+    const position=current?order.findLastIndex(slot=>this.sameQueueMovement(slot,current))+1:order.length;
+    const itemIndex=order.reduce((max,slot)=>Math.max(max,slot.itemIndex??-1),-1)+1;
+    const added=Array.from({length:warmupSets+sets},(_,offset)=>({
+      ...item,itemIndex,round:offset+1,warmup:offset<warmupSets,slotId:`${idPrefix}-${offset+1}`,extra:true,
+    }));
+    return [...order.slice(0,position),...added,...order.slice(position)];
+  },
+  removeMovement(order, completed, targetIndex) {
+    const target=order[targetIndex];
+    if(!target||targetIndex<completed)return order;
+    return order.filter((slot,index)=>index<completed||!this.sameQueueMovement(slot,target));
+  },
+  sessionDisplayQueue(session, sequence=FitnessPlan.create(()=>window.FitnessCatalog||[]).sequence) {
+    const order=this.slotQueue(session.runtimeQueue??sequence(session.plan));
+    return order.map((slot,index)=>{
+      const row=session.logs[index];
+      if(!row)return slot;
+      const same=slot.name===row.name&&slot.method===row.method;
+      const basis=slot.unit===row.unit;
+      const {kg,rawLoad,massUnit,rig,...position}=slot;
+      if(!same)delete position.restSec;
+      const reference=same&&basis?slot:position;
+      return {...reference,name:row.name,method:row.method,unit:row.unit,warmup:!!row.warmup,
+        target:same?slot.target:row.method===1?8:null};
+    });
+  },
+  sessionPlanGroups(order, logs, mode) {
+    const groups=[],stations=new Map();
+    for(const [index,slot] of order.entries()){
+      const key=JSON.stringify([slot.itemIndex,slot.name,slot.method,slot.unit,slot.target]);
+      let group=mode==='循环'?stations.get(key):groups.at(-1)?.key===key?groups.at(-1):null;
+      if(!group){
+        group={key,item:slot,firstPending:-1,sets:0,warmupSets:0,done:0,warmDone:0,skipped:0,completed:[]};
+        groups.push(group);stations.set(key,group);
+      }
+      if(slot.warmup)group.warmupSets++;else group.sets++;
+      if(logs[index]?.skip)group.skipped++;
+      else if(logs[index]){group.done++;group.completed.push(logs[index]);if(slot.warmup)group.warmDone++;}
+      else if(group.firstPending<0)group.firstPending=index;
+    }
+    return groups;
+  },
+  effectiveSessionPlan(session, sequence=FitnessPlan.create(()=>window.FitnessCatalog||[]).sequence) {
+    const original=sequence(session.plan),order=this.sessionDisplayQueue(session,sequence);
+    const fields=['itemIndex','name','method','unit','target','warmup','round','restSec','kg','rawLoad','massUnit','rig'];
+    if(order.length===original.length&&order.every((slot,index)=>fields.every(field=>slot[field]===original[index][field])))return session.plan;
+    const items=this.sessionPlanGroups(order,session.logs,session.plan.mode).map(group=>{
+      const {itemIndex,round,warmup,slotId,extra,...item}=group.item;
+      return {...item,sets:group.sets,warmupSets:group.warmupSets};
+    });
+    return {...session.plan,items};
+  },
+  reusableSessionPlan(plan) {
+    const items=[];
+    for(const item of plan.items){
+      let sets=item.sets,warmups=item.warmupSets||0;
+      if(!sets&&warmups){sets=1;warmups--;}
+      while(warmups>5){items.push({...item,sets:1,warmupSets:5});warmups-=6;}
+      while(sets>30){items.push({...item,sets:30,warmupSets:warmups});sets-=30;warmups=0;}
+      if(sets)items.push({...item,sets,...(item.warmupSets==null?{}:{warmupSets:warmups})});
+    }
+    return items.length&&items.length<=20?{...plan,items}:null;
+  },
   reorder(order, completed, mode, command, targetIndex=completed) {
     const next=this.slotQueue(order),prefix=next.slice(0,completed),tail=next.slice(completed);
     if(!tail.length||targetIndex<completed||targetIndex>=next.length)return next;
     const current=tail[0],selected=next[targetIndex];
-    const same=(a,b)=>a.itemIndex===b.itemIndex&&a.name===b.name&&a.method===b.method;
+    const same=(a,b)=>this.sameQueueMovement(a,b);
     const section=(a,b)=>a.round===b.round&&!!a.warmup===!!b.warmup;
     if(command==='next'&&mode==='循环') {
       // Keep a station's own earlier warm-up/work slots ahead of its later slots.

@@ -11,14 +11,16 @@
   }
 
   function startTimer(session, delay, now) {
-    session.locked = true;
+    if (delay) session.beforeCountdown = session.seconds;
     session.start = now + delay * 1000;
     session.seconds = null;
   }
 
   function stopTimer(session, now) {
-    session.seconds = elapsed(session, now);
+    session.seconds = now < session.start ? session.beforeCountdown ?? null : elapsed(session, now);
+    delete session.beforeCountdown;
     session.start = null;
+    if (!session.logs.some(row => !row.skip)) delete session.locked;
   }
 
   function captureRest(session, at, reason) {
@@ -66,13 +68,14 @@
       seconds: skip ? null : seconds,
       skip,
     };
-    session.locked = true;
+    if (!skip) session.locked = true;
     session.logs.push(row);
     if (session.setDrafts) delete session.setDrafts[item.slotId];
     return row;
   }
 
   function clearTimer(session) {
+    delete session.beforeCountdown;
     session.start = null;
     session.seconds = null;
   }
@@ -80,6 +83,7 @@
   function undo(session) {
     if (!session.logs.length) return null;
     const removed = session.logs.pop();
+    if (!session.logs.some(row => !row.skip)) delete session.locked;
     delete session.setFeedback;
     delete session.rest;
     clearTimer(session);
