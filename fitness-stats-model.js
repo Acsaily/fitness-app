@@ -22,6 +22,44 @@
     return Array.from({ length: count }, (_, index) => shiftDay(first, index));
   }
 
+  function dayDifference(from, to) {
+    return (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / dayMs;
+  }
+
+  function restIntervals(trainingDays, today = trainingDays.at(-1)) {
+    const intervals = [];
+    const start = today && shiftDay(today, -29);
+    let total = 0, count = 0;
+    for (const [index, to] of trainingDays.entries()) {
+      if (to > today) break;
+      const from = trainingDays[index - 1];
+      if (!from || from === to) continue;
+      const restDays = dayDifference(from, to) - 1;
+      intervals.push({ from, to, restDays });
+      if (from >= start) {
+        total += restDays;
+        count++;
+      }
+    }
+    return { intervals, average30: count ? total / count : null };
+  }
+
+  function daysSinceLastTraining(trainingDays, today) {
+    const last = trainingDays.findLast(day => day <= today);
+    return last ? Math.max(0, dayDifference(last, today) - 1) : null;
+  }
+
+  function periodTrainingCounts(allRows, today, refDate = today) {
+    const days = new Set();
+    for (const entry of allRows) {
+      const row = entry.r ?? entry;
+      const day = entry.d ?? row.day;
+      if (day <= today && !row.skip && !row.skipped && !row.warmup && (row.reps > 0 || row.seconds > 0)) days.add(day);
+    }
+    const count = period => daysInPeriod(period, refDate).filter(day => days.has(day)).length;
+    return { weekDays: count('week'), monthDays: count('month') };
+  }
+
   function summarize(rows, days) {
     const daily = new Map(days.map(day => [day, { day, rows: [], reps: 0 }]));
     const exercises = new Map();
@@ -56,5 +94,5 @@
     return { daily: ordered, trainingDays: ordered.filter(day => day.rows.length).length, sets, reps, cardioSeconds,holdSeconds,exercises: [...exercises.values()], series };
   }
 
-  window.FitnessStatsModel = { methods, daysInPeriod, shiftDay, summarize };
+  window.FitnessStatsModel = { methods, daysInPeriod, shiftDay, restIntervals, daysSinceLastTraining, periodTrainingCounts, summarize };
 })();

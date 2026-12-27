@@ -55,7 +55,7 @@ async function exercise(browser,id,fixture,job){
   screens.push(filename);
  };
  async function reps(value=5){
-  await click('#repPick');await click(`#reps div:text-is("${value}")`);await click('#wheelDialog .primary');
+  await click('#repPick');await fill('#exactQuantity',value);await click('#wheelDialog .primary');
  }
  async function weight(value){
   await click('#loadPick');await fill('#exactLoad',value);await click('#wheelDialog .primary');
@@ -103,13 +103,17 @@ async function main(){
    await record();
    await page.clock.setFixedTime(new Date(`${tomorrow}T00:01:00+08:00`));
    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-   await page.waitForSelector('#dayChange');await shot('cross-year-rest');
-   await press('继续补完昨天那场');await press('结束休息');await record();
-   assert.equal((await data()).sessions[date].logs.length,2);
-   await press('切回今天');
+   await page.waitForSelector('#switchToday');await shot('cross-year-rest');
+   assert.equal(await page.locator('dialog[open]').count(),0);
+   await press('结束休息');await record();
+   const continued=(await data()).sessions[date].logs;
+   assert.equal(continued.length,2);
+   assert.equal(continued[1].recordedAt,new Date(`${tomorrow}T00:01:00+08:00`).toISOString());
+   await press('续练昨日 · 切到今日');
    assert.equal(await field('#weighDate'),tomorrow);assert.equal(await field('#logMonth'),'2031-01');
    await tab('calendar');assert.match(await page.locator('#calDetail').innerText(),/2031-01-01/);
-   await tab('gym');await note('次晨合成');await press('保存想法');await record();
+   await tab('gym');await click('#addCard');await click(page.locator(`#actionPickerDialog [data-movement="${squat}"]`).first());
+   await note('次晨合成');await press('保存想法');await record();
    const saved=await data();assert.equal(saved.trainingNotes[0].day,tomorrow);assert.equal(saved.sessions[tomorrow].logs.length,1);
    await tab('logs');await click('#historyRows summary');await shot('new-year');
    await page.reload();await tab('stats');assert.match(await page.locator('#weekRange').innerText(),/2031|01-0/);
@@ -117,9 +121,10 @@ async function main(){
    if(await page.locator('#delay').isHidden())await click('#timerPhase');
    await click('#timer');await page.clock.setFixedTime(new Date('2031-02-01T12:00:00+08:00'));
    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-   await page.waitForSelector('#dayChange');await page.evaluate(()=>handleBack());
-   assert.ok(await page.locator('#dayChange').isVisible());
-   await press('开启今天的新训练');assert.equal(await field('#weighDate'),'2031-02-01');
+   await page.waitForSelector('#switchToday');await page.evaluate(()=>handleBack());
+   assert.equal(await page.locator('dialog[open]').count(),0);
+   assert.ok(await page.locator('#switchToday').isVisible());
+   await click('#switchToday');assert.equal(await field('#weighDate'),'2031-02-01');
    assert.equal((await data()).sessions[tomorrow].start,null);
    await page.clock.setFixedTime(new Date('2031-03-01T12:00:00+08:00'));
    await page.waitForFunction(()=>day==='2031-03-01');assert.equal(await field('#logMonth'),'2031-03');
@@ -249,8 +254,11 @@ async function main(){
    }
    await choose(pull);await press('仅替换当前组');await compare();
    await choose(smith);await press(/追加该动作（/);await compare();await shot('live-code');
-   for(let index=0;index<3;index++){reply(true);await click(page.getByRole('button',{name:'不练此动作'}).first());await compare()}
-   await choose(squat);await press(/追加该动作（/);await compare();await record();reply(true);await press('不练此动作');await compare();
+   for(let index=0;index<2;index++){await click(page.locator('.card-meta button').first());await compare()}
+   await click('.card-meta button');assert.ok(await page.locator('#restPanel').isVisible());
+   assert.ok(await page.evaluate(()=>!state.sessions[day]&&!state.plans[day]));
+   await click('#addCard');await click(page.locator(`#actionPickerDialog [data-movement="${squat}"]`).first());
+   await compare();await record();await press('结束余组');await compare();
   });
   await run('T11',async({page,tab,press,fill,reply,data,shot})=>{
    await tab('calendar');await press('另存为模板');await press('另存为模板');await shot('duplicate');await press('覆盖已有模板');

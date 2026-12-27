@@ -369,6 +369,13 @@ assert.deepEqual(renameFixture,structuredClone(gyms));
 FitnessArchive.renameHistoricalMovement(renameFixture,{...options,includePlans:false});
 assert.deepEqual(structuredClone(renameFixture.gyms.map(gym=>gym.movements)),[[smith.name],[leg.name]]);
 assert.equal(validate(gyms).currentGymId,'gym-default');
+const imported=FitnessArchive.previewGymImport(gyms.gyms[0],'{"capabilities":["lat_pulldown","lat_pulldown","unknown"],"movements":["山羊挺身"]}');
+const importedState=FitnessArchive.updateGym(gyms,()=>imported.updated);
+const reloaded=validate(importedState).gyms[0];
+assert.deepEqual(structuredClone(reloaded.capabilities),['smith','lat_pulldown']);
+assert.ok(FitnessArchive.gymMovements(reloaded).includes('山羊挺身'));
+assert.ok(FitnessArchive.gymMovements(reloaded).includes(pulldown.name));
+assert.throws(()=>validate({...importedState,gyms:[{...reloaded,capabilities:['unknown']}]}),/器械库无效/);
 const {currentGymId,...withoutGymSelection}=gyms;
 assert.equal(FitnessArchive.ensureGyms(validate(withoutGymSelection),now).currentGymId,currentGymId);
 for(const invalid of [

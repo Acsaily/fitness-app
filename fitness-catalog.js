@@ -1644,3 +1644,47 @@ window.FitnessCatalog = [
     "equipmentType": "自重"
   }
 ];
+
+(() => {
+  const groups = {
+    dumbbell: ['哑铃', 2,7,8,59,62,64,65,67,68,69,70,72],
+    barbell: ['杠铃', 1,3,11,14,58,61,66,71,73,74],
+    cable: ['龙门架 / 绳索', 16,17,20,27,29,31,32,33,34,44,49,50,51],
+    smith: ['史密斯架', 52,53,54,55,56],
+    bodyweight: ['自重 / 单杠', 9,12,13,60,63,75,76,77,78],
+    assisted_pullup: ['辅助引体机', 24],
+    assisted_dip: ['辅助屈臂撑机', 35],
+    chest_press_flat: ['平推胸机', 5],
+    chest_press_incline: ['上斜推胸机', 5],
+    lat_pulldown: ['高位下拉', 4,6,18],
+    seated_row: ['坐姿划船', 21,22,23],
+    pec_deck: ['蝴蝶机夹胸', 15],
+    reverse_fly: ['反向蝴蝶机', 28],
+    shoulder_press: ['器械推肩', 25],
+    leg_press: ['腿举机', 36,47],
+    hack_squat: ['哈克深蹲', 37],
+    leg_extension: ['腿屈伸', 38],
+    leg_curl: ['腿弯举', 39,40],
+    hip_abduction: ['髋外展', 41],
+    hip_adduction: ['髋内收', 42],
+    hip_thrust: ['器械臀推', 43],
+    treadmill: ['跑步机', 57],
+  };
+  const labels = {};
+  const moves = new Map(window.FitnessCatalog.map(move=>[Number(move.id.slice(5)),move]));
+  for(const [id,[label,...numbers]] of Object.entries(groups)){
+    labels[id]=label;
+    for(const number of numbers){
+      const move=moves.get(number);
+      move.capability??=id;
+      (move.capabilities??=[]).push(id);
+    }
+  }
+  const exactMovementOnly=[10,19,26,30,45,46,48];
+  for(const number of exactMovementOnly){
+    const move=moves.get(number);
+    move.capability=move.id;
+    move.capabilities=[];
+  }
+  window.FitnessCapabilities=Object.freeze(labels);
+})();

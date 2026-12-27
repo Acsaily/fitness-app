@@ -8,8 +8,8 @@ android {
         applicationId 'com.zhiwo.fitness.offline'
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName '1.5.7'
+        versionCode 16
+        versionName '1.6.0'
     }
     signingConfigs {
         personal {
@@ -38,6 +38,7 @@ android {
 def assetsDir = layout.buildDirectory.dir('generated/workout-assets')
 def bundleWorkout = tasks.register('bundleWorkout', Sync) {
     from(rootProject.file('../手机端训练.html')) { rename { 'index.html' } }
+    from(rootProject.file('../fitness-stats-model.js'))
     from(rootProject.file('../fitness-catalog.js'))
     from(rootProject.file('../fitness-training.js'))
     from(rootProject.file('../fitness-session.js'))

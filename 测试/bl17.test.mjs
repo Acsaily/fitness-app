@@ -23,12 +23,12 @@ function log(data){
   id:'set-test',recordedAt:time,kind:'reps',unit:item.unit,load:{kg:77.25,rawLoad:77.25,gymId:'gym-default'},reps:8,skip:false,
  });
 }
-test('T01 空课、休息、未完课、计时和完成课的跨日决策',()=>{
+test('T01 BL-23 首组定场，空课自然换日，未完课、完成课、组间休息和计时均保留主动切日入口',()=>{
  const data=fixture(),current=data.sessions[date];
  assert.equal(archive.needsDayChoice(current,2),false);
  log(data);
  assert.equal(archive.needsDayChoice(current,2),true);
- assert.equal(archive.needsDayChoice(current,1),false);
+ assert.equal(archive.needsDayChoice(current,1),true,'完成最后一组也保留原场次，避免跨日加练错记');
  assert.ok(archive.needsDayChoice({...current,rest:{}},1));
  assert.ok(archive.needsDayChoice({...current,start:0},1));
 });

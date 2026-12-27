@@ -78,9 +78,9 @@
     async function play(...names) {
       stop();
       if (mode === 'mute' || !context) return;
-      const token = generation, requested = Date.now();
+      const playbackGeneration = generation, requested = Date.now();
       if (context.state !== 'running') await resumed;
-      if (token !== generation || context.state !== 'running' || Date.now() - requested >= 1000) return;
+      if (playbackGeneration !== generation || context.state !== 'running' || Date.now() - requested >= 1000) return;
       beep(names.at(-1));
     }
 

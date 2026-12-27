@@ -56,12 +56,13 @@ async function exercise(browser, revision) {
     assert.equal(stopped.start,null);
     assert.equal(stopped.seconds,4);
 
-    await click('#repPick');
-    await page.locator('#reps').focus();
+    if(revision==='baseline')await click('#repPick');
+    await page.locator(revision==='baseline'?'#reps':'#repPick').focus();
     for(let step=0;step<8;step++){await page.keyboard.press('ArrowDown');await page.waitForTimeout(90);}
     const quantity=await page.evaluate(()=>rep.val());
     assert.ok(quantity>0);
-    await click('[onclick="closeWheel(true)"]');
+    if(revision==='baseline')await click('[onclick="closeWheel(true)"]');
+    else assert.equal(await page.locator('#wheelDialog').isVisible(),false);
     await click('[onclick="finishSet(false)"]');
     const completed = await take();
     assert.equal(completed.logs.length,1);
@@ -166,10 +167,10 @@ async function exerciseQuickfix(browser) {
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute('content'),'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no');
     await page.locator('#loadPick').click();
     await page.locator('#wheelLb').click();
-    assert.equal(await page.locator('#kg').getAttribute('aria-valuenow'),'138');
+    assert.equal(await page.locator('#exactLoad').inputValue(),'138');
     await page.locator('#wheelKg').click();
-    await page.locator('#kg').press('ArrowDown');
     await page.locator('[onclick="closeWheel(true)"]').click();
+    await page.locator('#loadPick').press('ArrowDown');
     const savedWeight = await page.locator('#loadValue').textContent();
     assert.equal(savedWeight,'63');
     await page.reload();
@@ -269,10 +270,8 @@ async function exerciseBatchOne(browser) {
       await tweak.getByLabel('筛选范围').selectOption('all');
     };
     const editRep=async()=>{
-      await page.locator('#repPick').click();
-      await page.locator('#reps').press('ArrowDown');
-      await page.locator('#reps').press('ArrowDown');
-      await page.locator('[onclick="closeWheel(true)"]').click();
+      await page.locator('#repPick').press('ArrowDown');
+      await page.locator('#repPick').press('ArrowDown');
       assert.ok(await page.evaluate(()=>rep.val())>0);
     };
     await editRep();
@@ -344,7 +343,7 @@ async function exerciseBatchOne(browser) {
       await button(name,tweak).click();
     };
     const overviewRow=name=>page.locator(`#overviewRows .ovrow[data-movement="${name}"]`);
-    const undoAdjustment=()=>button('撤销最近的临时调整',page.locator('#overviewRows')).click();
+    const undoAdjustment=()=>button('撤销',page.locator('#cardUndo')).click();
     await replace();
     await pickMovement(pulldown);
     const warmups=tweak.getByLabel('追加热身组数'),workingSets=tweak.getByLabel('追加工作组数');
@@ -364,11 +363,10 @@ async function exerciseBatchOne(browser) {
     assert.equal(appended.start,beforeAppend.start);
     assert.deepEqual(appended.setDrafts,beforeAppend.setDrafts);
     assert.match(await overviewRow(pulldown).innerText(),/0\/4 组 · 热身 0\/1/);
-    page.once('dialog',dialog=>dialog.dismiss());
-    await button('不练此动作',overviewRow(pulldown)).click();
+    await button('移除',overviewRow(pulldown)).click();
+    await undoAdjustment();
     assert.deepEqual((await snapshot()).sessions[today],appended);
-    page.once('dialog',dialog=>dialog.accept());
-    await button('不练此动作',overviewRow(pulldown)).click();
+    await button('移除',overviewRow(pulldown)).click();
     assert.equal(await overviewRow(pulldown).count(),0);
     assert.equal((await snapshot()).sessions[today].start,beforeAppend.start);
     await undoAdjustment();
@@ -381,8 +379,7 @@ async function exerciseBatchOne(browser) {
     await undoAdjustment();
     assert.equal(await page.locator('#name').textContent(),leg);
     assert.deepEqual((await snapshot()).sessions[today].runtimeQueue,appended.runtimeQueue);
-    page.once('dialog',dialog=>dialog.accept());
-    await button('不练此动作',overviewRow(pulldown)).click();
+    await button('移除',overviewRow(pulldown)).click();
     await page.locator('[onclick="finishSet(false)"]').click();
     assert.equal(await page.locator('#restBox').isVisible(),true);
     const resting=(await snapshot()).sessions[today].rest;
@@ -431,8 +428,7 @@ async function exerciseBatchOne(browser) {
     await editRep();
     await page.locator('[onclick="finishSet(false)"]').click();
     assert.equal(await page.locator('#restBox').isVisible(),true);
-    page.once('dialog',dialog=>dialog.accept());
-    await button('不练此动作',overviewRow(pulldown)).click();
+    await button('结束余组',overviewRow(pulldown)).click();
     assert.equal(await page.locator('#done').isVisible(),true);
     const finished=(await snapshot()).sessions[today];
     assert.equal(finished.runtimeQueue.length,finished.logs.length);
@@ -630,9 +626,17 @@ async function exerciseBatchTwo(browser) {
     await button('新建训练',page.locator('#calDetail')).click();
     assert.equal(await scopeFilter(edit).inputValue(),'current');
     assert.match(await edit.locator('.gym-scope').innerText(),/已确认空库/);
-    const draftNames=()=>edit.locator('.item label').filter({has:page.locator('select')}).evaluateAll(labels=>
-      labels.filter(label=>label.firstChild.textContent==='动作').map(label=>label.querySelector('select').value));
+    const draftNames=()=>edit.locator('.item .pick-action').allTextContents();
     const seededDraft=await draftNames();
+    assert.ok(seededDraft.length);
+    await edit.locator('.pick-action').first().click();
+    const picker=page.locator('#actionPickerDialog');
+    assert.equal(await picker.locator('.picker-cards button').count(),0);
+    await button('全部动作',picker).click();
+    await picker.getByRole('searchbox').fill(smith);
+    assert.ok(await picker.locator(`[data-movement="${smith}"]`).count());
+    await button('关闭',picker).click();
+    assert.deepEqual(await draftNames(),seededDraft);
     await scopeFilter(edit).selectOption('gym:gym-default');
     const recommendation='按所选健身房智能排课';
     let confirmMessage;
@@ -643,8 +647,8 @@ async function exerciseBatchTwo(browser) {
     page.once('dialog',dialog=>dialog.accept());
     await button(recommendation,edit).click();
     const generated=await draftNames();
-    assert.equal(generated.length,3);
-    assert.deepEqual([...generated].sort(),[squat,chest,pull].sort());
+    assert.equal(generated.length,5);
+    assert.deepEqual([...generated].sort(),['坐姿杠铃颈前推举',pull,chest,'杠铃前弓步','杠铃弯举'].sort());
     assert.equal(await edit.locator('.arrange button[aria-label="加入史密斯深蹲"]').count(),0);
     assert.equal((await snapshot()).plans[tomorrow],undefined);
     await capture('batch2-375-editor',edit);
@@ -670,10 +674,8 @@ async function exerciseBatchTwo(browser) {
     await button('取消',tweak).click();
 
     const selectReps=async()=>{
-      await page.locator('#repPick').click();
-      await page.locator('#reps').press('ArrowDown');
-      await page.locator('#reps').press('ArrowDown');
-      await page.locator('[onclick="closeWheel(true)"]').click();
+      await page.locator('#repPick').press('ArrowDown');
+      await page.locator('#repPick').press('ArrowDown');
       assert.ok(await page.evaluate(()=>rep.val())>0);
     };
     await selectReps();
@@ -732,7 +734,7 @@ async function exerciseBatchTwo(browser) {
     await button('公司二楼健身房',gym).click();
     assert.equal((await snapshot()).currentGymId,companyId);
     await page.reload();
-    assert.match(await page.locator('.gym-bar').innerText(),/公司二楼健身房[\s\S]*已收录 1 项动作/);
+    assert.match(await page.locator('.gym-bar').innerText(),/公司二楼健身房[\s\S]*已收录 5 项动作/);
     assert.deepEqual(errors,[]);
     console.log('375px Chrome 第 2 批：记录堆叠与无行内表单、窄屏尺寸与焦点留白、休息/计时/完成后同 ID 更正、切馆与实练去重、范围筛选与智能排课确认/保存。');
   } finally {

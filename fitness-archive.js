@@ -11,16 +11,59 @@ function withNewActions(data, catalog){
 }
 
 function started(session){
- return !!session&&(session.start!=null||session.logs.some(row=>!row.skip));
+ return session?.start!=null||hasRecordedSet(session);
 }
 
-function needsDayChoice(session,total){
- return session.start!=null||!!session.rest||session.seconds!=null||
-  (session.logs.length>0||!!session.runtimeQueue)&&session.logs.length<total;
+function hasRecordedSet(session){
+ return !!session?.logs.some(row=>!row.skip&&!row.skipped&&(row.reps>0||row.seconds>0));
 }
 
 function gymKey(name){return name.normalize('NFKC').replace(/\s+/g,'').toLowerCase()}
-function gymMovements(gym){return gym?.configured||gym?.movements.length?gym.movements:undefined}
+const families=new Set(['dumbbell','barbell','cable','smith','bodyweight']);
+const movementByName=new Map((root.FitnessCatalog||[]).map(move=>[move.name,move]));
+function gymMovements(gym){
+ if(!gym||!(gym.configured||gym.movements.length||gym.capabilities?.length||gym.excludedMovements?.length))return undefined;
+ const names=new Set(gym.movements),ids=new Set(gym.capabilities);
+ for(const move of movementByName.values())if(move.capabilities?.some(id=>ids.has(id)))names.add(move.name);
+ for(const name of gym.excludedMovements||[])names.delete(name);
+ return [...names];
+}
+function chestPressRig(gym){
+ const flat=gym?.capabilities?.includes('chest_press_flat');
+ const incline=gym?.capabilities?.includes('chest_press_incline');
+ if(flat===incline)return undefined;
+ return incline?'上斜推胸机':'平推胸机';
+}
+function gymPrompt(){
+ const list=Object.entries(root.FitnessCapabilities).map(([id,label])=>`${id}（${label}）`).join('、');
+ return `请根据器材照片识别本馆可做的训练，只列清晰可确认的功能。逐项核实辅助引体和屈臂撑、平推和上斜，勿推测其他功能。只返回 JSON，格式 {"capabilities":["dumbbell"]}，无把握返回空数组。只用以下 ID：${list}`;
+}
+function previewGymImport(gym,textOrObj){
+ let input=textOrObj;
+ if(typeof input==='string'){
+  try{input=JSON.parse(input)}catch{throw Error('无法解析 JSON，请粘贴完整的识别结果。')}
+ }
+ if(!Array.isArray(input?.capabilities))throw Error('请提供包含 capabilities 数组的 JSON。');
+ if(input.movements!==undefined&&!Array.isArray(input.movements))throw Error('movements 必须是动作名称数组。');
+ const ids=new Set(gym.capabilities),movements=new Set(gym.movements),added=[],addedMovements=[],ignored=new Set();
+ for(const id of input.capabilities){
+  if(typeof id!=='string'||!Object.hasOwn(root.FitnessCapabilities,id)){ignored.add(typeof id==='string'?id:JSON.stringify(id));continue}
+  if(!ids.has(id)){added.push(id);ids.add(id)}
+ }
+ for(const name of input.movements||[]){
+  if(!movementByName.has(name)){ignored.add(typeof name==='string'?name:JSON.stringify(name));continue}
+  if(!movements.has(name)){addedMovements.push(name);movements.add(name)}
+ }
+ const before=new Set(gymMovements(gym));
+ const updated=added.length||addedMovements.length?{...gym,configured:true,capabilities:[...ids],movements:[...movements]}:gym;
+ return {added,addedMovements,ignored:[...ignored],unlocked:(gymMovements(updated)||[]).filter(name=>!before.has(name)),updated};
+}
+function setGymMovement(gym,name,enabled){
+ const movements=new Set(gym.movements),excluded=new Set(gym.excludedMovements);
+ if(enabled){movements.add(name);excluded.delete(name)}
+ else{movements.delete(name);excluded.add(name)}
+ return {...gym,configured:true,movements:[...movements],excludedMovements:[...excluded]};
+}
 function rigId(gymId,name){return name&&name!=='未标机台'?JSON.stringify([gymId,name]):''}
 
 function affectedPlans(state,gymId,name,today){
@@ -38,6 +81,9 @@ function retireGym(data,targetId,mode){
  const merge=mode==='合并';
  if(merge){
   target.movements=[...new Set([...target.movements,...source.movements])];
+  for(const field of ['capabilities','excludedMovements']){
+   if(source[field])target[field]=[...new Set([...(target[field]||[]),...source[field]])];
+  }
   target.configured=!!(target.configured||source.configured);
  }
  function update(entry){
@@ -132,8 +178,45 @@ function updateGym(state,change){
 }
 
 function recordGymMovement(state,row){
- if(row.skip)return state;
- return updateGym(state,gym=>gym.movements.includes(row.name)?gym:{...gym,movements:[...gym.movements,row.name]});
+ if(row.skip||row.skipped)return state;
+ const id=movementByName.get(row.name)?.capability;
+ return updateGym(state,gym=>{
+  const infer=families.has(id)&&!gym.capabilities?.includes(id);
+  const add=!gym.movements.includes(row.name)&&!gym.excludedMovements?.includes(row.name);
+  if(!add&&!infer)return gym;
+  return {...gym,...(add?{movements:[...gym.movements,row.name]}:{}),
+   ...(infer?{capabilities:[...(gym.capabilities||[]),id]}:{})};
+ });
+}
+
+function inferGymFamilies(state){
+ const byGym=new Map(state.gyms.map(gym=>[gym.id,new Set(gym.capabilities)]));
+ for(const session of Object.values(state.sessions))for(const row of session.logs){
+  if(row.skip||row.skipped||!(row.reps>0||row.seconds>0))continue;
+  const id=movementByName.get(row.name)?.capability;
+  if(families.has(id))byGym.get(row.gymId||session.planGymId||session.plan.gymId||'gym-default')?.add(id);
+ }
+ for(const gym of state.gyms){
+  const ids=byGym.get(gym.id);
+  if(ids.size)gym.capabilities=[...ids];
+ }
+ return state;
+}
+
+function clearEmptyDay(data,date){
+ const current=data.sessions[date];
+ if(hasRecordedSet(current))return false;
+ delete data.sessions[date];delete data.plans[date];
+ (data.restDays??={})[date]=true;
+ return true;
+}
+
+function directCard(data,date,item){
+ if(started(data.sessions[date]))return false;
+ const plan={name:'自由训练',gymId:data.currentGymId,mode:'传统组',items:[item]};
+ putPlan(data,date,plan);
+ if(!data.sessions[date])resetLesson(data,date,plan);
+ return true;
 }
 
 function putPlan(state,d,p){
@@ -227,7 +310,11 @@ function validateArchive(raw, {dateKey, areaMuscles, count, makeId}){
  if(Object.hasOwn(data,'gyms')){
   const gyms=data.gyms;
   if(!Array.isArray(gyms)||!gyms.some(gym=>gym&&!gym.archived)||!gyms.every(gym=>obj(gym)&&str(gym.id)&&str(gym.name)&&timestamp(gym.createdAt)&&
-    Array.isArray(gym.movements)&&gym.movements.every(str)&&new Set(gym.movements).size===gym.movements.length)||
+    ['movements','excludedMovements','capabilities'].every(key=>{
+     const list=gym[key];
+     return key!=='movements'&&list===undefined||Array.isArray(list)&&list.every(str)&&new Set(list).size===list.length&&
+      (key!=='capabilities'||list.every(id=>Object.hasOwn(root.FitnessCapabilities,id)));
+    }))||
     new Set(gyms.map(gym=>gym.id)).size!==gyms.length)throw Error('健身房器械库无效');
  }
  if(Object.hasOwn(data,'currentGymId')&&(!str(data.currentGymId)||!data.gyms?.some(gym=>gym.id===data.currentGymId&&!gym.archived)))
@@ -252,6 +339,7 @@ function validateArchive(raw, {dateKey, areaMuscles, count, makeId}){
  return data;
 }
 
-root.FitnessArchive={withNewActions,started,needsDayChoice,ensureGyms,selectGym,addGym,updateGym,recordGymMovement,putPlan,resetLesson,renameHistoricalMovement,validateArchive,
- gymKey,gymMovements,rigId,affectedPlans,retireGym,templateKey,withdrawSession,placeSession,restoreSession,saveWeight};
+root.FitnessArchive={withNewActions,started,hasRecordedSet,needsDayChoice:hasRecordedSet,ensureGyms,selectGym,addGym,updateGym,recordGymMovement,putPlan,resetLesson,renameHistoricalMovement,validateArchive,
+ gymKey,gymMovements,chestPressRig,gymPrompt,previewGymImport,setGymMovement,inferGymFamilies,clearEmptyDay,directCard,
+ rigId,affectedPlans,retireGym,templateKey,withdrawSession,placeSession,restoreSession,saveWeight};
 })(globalThis);

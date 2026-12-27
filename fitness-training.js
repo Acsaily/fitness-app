@@ -13,6 +13,26 @@ window.FitnessTraining = {
     const number=Number(text);
     return Number.isFinite(number)&&number>=min&&number<=max?number:null;
   },
+  dialValue(value, steps, step, max) {
+    const cents=Math.round(value*100)+steps*Math.round(step*100);
+    return Math.min(max,Math.max(0,cents/100));
+  },
+  dialWindow(value, step, max) {
+    return [-1,0,1].map(offset=>{
+      const tick=this.dialValue(value,offset,step,max);
+      return offset&&tick===value?null:tick;
+    });
+  },
+  dialDefaults(item, last, massUnit, plan) {
+    const kind=this.kind(item.name);
+    const source=last??plan;
+    const load=kind==='cardio'||source?.kg==null?0:this.loadIn(source,massUnit);
+    const quantity=kind==='cardio'?Math.round((last?.seconds||0)/60):kind==='seconds'?last?.seconds:last?.reps;
+    const [,high]=this.repRange(item);
+    const exactMax=kind==='seconds'?3600:kind==='cardio'?180:150;
+    const limited=kind==='reps'&&!item.warmup&&!(quantity>high||plan?.reps>high);
+    return {weight:Math.round(load*100)/100,quantity:quantity||0,max:limited?high:exactMax,exactMax};
+  },
   basisChoices(name, unit) {
     if (name.startsWith('史密斯')) return [...new Set([unit,'每侧挂片','机台总载荷'])];
     if (unit === '器械配重' || unit === '每侧挂片' || unit === '机台总载荷') return [...new Set([unit,'器械配重','每侧挂片','机台总载荷'])];
@@ -37,6 +57,7 @@ window.FitnessTraining = {
   },
   guidance(item, recent) {
     if (!recent) return '';
+    if(recent.unit==='辅助重量')return this.progression(item,[recent],recent)?.text||'';
     const [low, high] = this.repRange(item);
     if (item.method === 2) return recent.seconds == null ? '未计时，保持或手动调整重量。' : recent.seconds < 35 ? '时长偏短，恢复后考虑减重。' : '若动作稳定且恢复充分，可尝试小档加重。';
     if (recent.reps < low) return '次数偏少，延长休息或减轻一档。';
@@ -103,11 +124,12 @@ Object.assign(window.FitnessTraining, {
     const same = rows.filter(r => Math.abs(r.kg - row.kg) < .0002);
     const upper = r => item.method === 2 ? this.enduranceReady(r) : r.reps >= high;
     if (item.method === 2 && !Number.isFinite(row.seconds)) return {kind:'hold', text:'未计时，暂无法判断耐力进阶条件。'};
-    if (item.method === 2 ? row.seconds < 35 : row.reps < low) return {kind:'reduce',text:'本组表现低于参考，先恢复，必要时降低阻力一档。'};
+    const assisted = row.unit === '辅助重量';
+    if (item.method === 2 ? row.seconds < 35 : row.reps < low) return {kind:'reduce',text:assisted?'本组表现低于参考，先恢复，必要时增加一档辅助量。':'本组表现低于参考，先恢复，必要时降低阻力一档。'};
     if (!upper(row)) return {kind:'hold',text:'保持当前负荷，继续观察可比工作组。'};
     const stable = same.length >= 2 && rows.slice(-2).every(r=>Math.abs(r.kg-row.kg)<.0002&&upper(r)) && (item.method !== 2 || Math.abs(same.at(-1).reps - same.at(-2).reps) <= 2);
     if (item.method !== 0 && !stable) return {kind:'observe',text:item.method === 1?'本组达到次数上限，再观察同重量下一组。':'达到参考时长，继续观察同负荷、相近节奏的表现。'};
-    const assisted = row.unit === '辅助重量';
+    if(assisted&&row.kg===0)return {kind:'hold',text:'已达纯自重（0 辅助），保持稳定后可手动切换为额外负重。'};
     return {kind:'increase',stable,text:`${stable?'连续可比组达标':'本组达到短组参考上限'}。若动作、速度与恢复均合适，可尝试${assisted?'减少辅助量':'增加阻力'}的最小可用档。`};
   },
   enduranceReady(row) { return Number.isFinite(row.seconds) && row.seconds >= 35 && row.seconds <= 45 && row.pace !== '掉速'; },
@@ -116,11 +138,68 @@ Object.assign(window.FitnessTraining, {
     return order.map((row,index) => {
       let id = row.slotId || `slot-${row.itemIndex}-${row.warmup?'w':'s'}-${row.round}`;
       if (seen.has(id)) id += `-legacy-${index}`;
-      seen.add(id);return {...row,slotId:id};
+      seen.add(id);
+      return row.slotId===id?row:{...row,slotId:id,cardId:row.cardId??`plan-${row.itemIndex}`};
     });
   },
   sameQueueMovement(left, right) {
-    return left.itemIndex===right.itemIndex&&left.name===right.name&&left.method===right.method;
+    return this.cardKey(left)===this.cardKey(right);
+  },
+  cardKey(slot) {
+    return JSON.stringify([slot.cardId??`plan-${slot.itemIndex}`,slot.name,slot.method]);
+  },
+  pendingDrafts(order,completed,drafts) {
+    return Object.fromEntries(order.slice(completed).flatMap(slot=>{
+      const draft=drafts[slot.slotId];
+      return draft?.name===slot.name&&draft.method===slot.method?[[slot.slotId,draft]]:[];
+    }));
+  },
+  cardChange(order, completed, targetIndex, change, id) {
+    const target=order[targetIndex],prefix=order.slice(0,completed),tail=order.slice(completed);
+    const same=slot=>this.sameQueueMovement(slot,target);
+    const create=(item,sets,warmups,itemIndex,cardId)=>Array.from({length:sets+warmups},(_,offset)=>({
+      ...item,sets,warmupSets:warmups,itemIndex,cardId,slotId:`${id}-${offset+1}`,
+      warmup:offset<warmups,round:offset<warmups?offset+1:offset-warmups+1
+    }));
+    const nextIndex=order.reduce((max,slot)=>Math.max(max,slot.itemIndex??-1),-1)+1;
+    if(change.type==='append'){
+      if(!Number.isInteger(change.item.sets)||change.item.sets<1||change.item.sets>30||order.length+change.item.sets>1000)return order;
+      return [...order,...create(change.item,change.item.sets,0,nextIndex,id)];
+    }
+    if(!target)return order;
+    const done=prefix.filter(same),pending=tail.filter(same);
+    const work=order.filter(slot=>same(slot)&&!slot.warmup);
+    if(change.type==='add'){
+      if(work.length>=30||order.length>=1000)return order;
+      const slot={...target,round:work.length+1,sets:work.length+1,warmup:false,slotId:`${id}-1`};
+      return [...order,slot];
+    }
+    if(change.type==='less'){
+      if(work.length<=1||!pending.includes(work.at(-1)))return order;
+      return order.filter(slot=>slot!==work.at(-1));
+    }
+    if(change.type==='method'){
+      if(done.length||change.method===target.method||![0,1,2].includes(change.method))return order;
+      return [...prefix,...tail.map(slot=>same(slot)?{...slot,method:change.method,target:change.method===1?8:null}:slot)];
+    }
+    const method=change.method??target.method;
+    if(change.type!=='replace'||![0,1,2].includes(method)||change.item.name===target.name&&method===target.method)return order;
+    const sets=work.length||target.sets,warmups=done.length||this.kind(change.item.name)!=='reps'?0:pending.length-work.length;
+    if(order.length-pending.length+sets+warmups>1000)return order;
+    const item={...change.item,method,target:method===1?8:null};
+    const fresh=create(item,sets,warmups,done.length?nextIndex:target.itemIndex,done.length?id:target.cardId??`plan-${target.itemIndex}`);
+    const result=[...prefix];
+    if(done.length&&change.mode!=='循环'){
+      const position=tail.findIndex(same);
+      const others=tail.filter(slot=>!same(slot));
+      others.splice(position<0?others.length:position,0,...fresh);
+      return [...prefix,...others];
+    }
+    for(const slot of tail){
+      if(!same(slot))result.push(slot);
+      else if(fresh.length)result.push(fresh.shift());
+    }
+    return [...result,...fresh];
   },
   groupDayLogs(logs) {
     const groups=[];
@@ -155,7 +234,7 @@ Object.assign(window.FitnessTraining, {
     const position=current?order.findLastIndex(slot=>this.sameQueueMovement(slot,current))+1:order.length;
     const itemIndex=order.reduce((max,slot)=>Math.max(max,slot.itemIndex??-1),-1)+1;
     const added=Array.from({length:warmupSets+sets},(_,offset)=>({
-      ...item,itemIndex,round:offset+1,warmup:offset<warmupSets,slotId:`${idPrefix}-${offset+1}`,extra:true,
+      ...item,itemIndex,cardId:idPrefix,round:offset+1,warmup:offset<warmupSets,slotId:`${idPrefix}-${offset+1}`,extra:true,
     }));
     return [...order.slice(0,position),...added,...order.slice(position)];
   },
@@ -178,13 +257,13 @@ Object.assign(window.FitnessTraining, {
         target:same?slot.target:row.method===1?8:null};
     });
   },
-  sessionPlanGroups(order, logs, mode) {
+  sessionPlanGroups(order, logs, mode, cards=false) {
     const groups=[],stations=new Map();
     for(const [index,slot] of order.entries()){
-      const key=JSON.stringify([slot.itemIndex,slot.name,slot.method,slot.unit,slot.target]);
-      let group=mode==='循环'?stations.get(key):groups.at(-1)?.key===key?groups.at(-1):null;
+      const key=cards?this.cardKey(slot):JSON.stringify([slot.itemIndex,slot.name,slot.method,slot.unit,slot.target]);
+      let group=cards||mode==='循环'?stations.get(key):groups.at(-1)?.key===key?groups.at(-1):null;
       if(!group){
-        group={key,item:slot,firstPending:-1,sets:0,warmupSets:0,done:0,warmDone:0,skipped:0,completed:[]};
+        group={key,item:slot,firstIndex:index,firstPending:-1,sets:0,warmupSets:0,done:0,warmDone:0,skipped:0,completed:[]};
         groups.push(group);stations.set(key,group);
       }
       if(slot.warmup)group.warmupSets++;else group.sets++;
@@ -199,7 +278,7 @@ Object.assign(window.FitnessTraining, {
     const fields=['itemIndex','name','method','unit','target','warmup','round','restSec','kg','rawLoad','massUnit','rig'];
     if(order.length===original.length&&order.every((slot,index)=>fields.every(field=>slot[field]===original[index][field])))return session.plan;
     const items=this.sessionPlanGroups(order,session.logs,session.plan.mode).map(group=>{
-      const {itemIndex,round,warmup,slotId,extra,...item}=group.item;
+      const {itemIndex,round,warmup,slotId,cardId,extra,...item}=group.item;
       return {...item,sets:group.sets,warmupSets:group.warmupSets};
     });
     return {...session.plan,items};
@@ -226,7 +305,7 @@ Object.assign(window.FitnessTraining, {
       const index=tail.findIndex(r=>same(r,selected));if(index<=0)return next;
       const [row]=tail.splice(index,1);return [...prefix,row,...tail];
     }
-    if(mode==='传统组') {
+    if(mode==='传统组'||command==='later') {
       const group=tail.filter(r=>same(r,selected)),others=tail.filter(r=>!same(r,selected));
       return [...prefix,...(command==='next'?[...group,...others]:[...others,...group])];
     }
