@@ -20,7 +20,7 @@ const server = http.createServer((request, response) => {
     const name = parts.join('/');
     const bytes = revision === 'baseline' && baseline?.[name] ? baseline[name] : fs.readFileSync(path.join(root, name));
     const types = { '.js':'application/javascript; charset=utf-8', '.html':'text/html; charset=utf-8',
-      '.png':'image/png', '.webp':'image/webp', '.jpg':'image/jpeg', '.svg':'image/svg+xml', '.mp4':'video/mp4' };
+      '.css':'text/css; charset=utf-8', '.txt':'text/plain; charset=utf-8' };
     response.setHeader('Content-Type', types[path.extname(name)] || 'application/octet-stream');
     response.end(bytes);
   } catch {
@@ -163,7 +163,8 @@ async function exerciseQuickfix(browser) {
       await page.locator('[onclick="confirmSkip()"]').click();
     };
     assert.equal(await page.locator('#loadValue').textContent(),'62.5');
-    assert.match(await page.locator('#prior').textContent(),/上次最大 100 kg → \(100÷80%\)×50% = 62\.5 kg/);
+    assert.match(await page.locator('#prior').textContent(),/上次最大 100 kg → 建议 62\.5 kg/);
+    assert.match(await page.locator('#quickLoads').textContent(),/填推荐热身62\.5 kg.*填上次重量80 kg/);
     assert.equal(await page.locator('meta[name="viewport"]').getAttribute('content'),'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no');
     await page.locator('#loadPick').click();
     await page.locator('#wheelLb').click();
@@ -189,6 +190,8 @@ async function exerciseQuickfix(browser) {
     await finish();
     await finish();
     assert.equal(await page.locator('#name').textContent(),squat.name);
+    assert.equal(await page.locator('#loadValue').textContent(),'20');
+    assert.match(await page.locator('#barTotal').textContent(),/总重 = 60 kg（每侧 20×2 \+ 奥杆 20 kg）/);
     assert.equal(await feedback.isHidden(),true);
     await page.reload();
     assert.equal(await feedback.isHidden(),true);
@@ -496,22 +499,25 @@ async function exerciseBatchOne(browser) {
     const correction=page.locator('#movementCorrection');
     assert.equal(await correction.getByLabel('旧动作').inputValue(),squat.name);
     assert.equal(await correction.getByLabel('标准新动作').inputValue(),smith);
-    assert.equal(await correction.getByLabel('目标负荷口径').inputValue(),'机台总载荷');
+    assert.equal(await correction.getByLabel('目标负荷口径').inputValue(),'每侧挂片');
     assert.equal(await correction.getByRole('checkbox',{name:/历史课表/}).isChecked(),true);
     assert.equal(await correction.getByRole('checkbox',{name:/便签/}).isChecked(),false);
     assert.match(await correction.getByRole('status').innerText(),/将命中 1 天 \/ 2 组/);
+    const migrated=fixture.sessions[yesterday].logs.map(row=>({...row,legacyUnit:row.unit,legacyTotalLoad:row.kg,
+      legacyRawLoad:100,legacyMassUnit:'lb',unit:'每侧挂片',kg:12.75,rawLoad:12.75,massUnit:'kg',
+      totalLoad:row.kg,barPreset:'奥杆',barKg:20}));
     page.once('dialog',dialog=>dialog.dismiss());
     await button('确认更正…',correction).click();
-    assert.deepEqual((await snapshot()).sessions[yesterday].logs,fixture.sessions[yesterday].logs);
+    assert.deepEqual((await snapshot()).sessions[yesterday].logs,migrated);
     page.once('dialog',dialog=>dialog.accept());
     await button('确认更正…',correction).click();
     await correction.waitFor({state:'detached'});
     const corrected=(await snapshot()).sessions[yesterday];
-    assert.deepEqual(corrected.logs,fixture.sessions[yesterday].logs.map(row=>({...row,name:smith,unit:'机台总载荷'})));
+    assert.deepEqual(corrected.logs,migrated.map(row=>({...row,name:smith})));
     assert.equal(corrected.plan.items[0].name,smith);
     const historical=page.locator(`[data-day="${yesterday}"]`);
     await historical.locator(':scope > summary').click();
-    assert.match(await historical.innerText(),/史密斯深蹲[\s\S]*热身[\s\S]*100 lb · 机台总载荷/);
+    assert.match(await historical.innerText(),/史密斯深蹲[\s\S]*热身[\s\S]*每侧挂片 12\.75 kg · 总重 45\.3592 kg/);
     assert.deepEqual(errors,[]);
     console.log('375px Chrome: replacement grouping/search/reasons/selection/undo, notes CRUD and no timer/rest/draft interruption, calendar + template + copy, correction preview/cancel/commit');
     console.log('375px Chrome R1: append full movement during/after session, remove pending/current/last movement and undo, calendar/template counts, cross-month notes navigation/filter/search/clipboard/CRUD');
@@ -579,7 +585,7 @@ async function exerciseBatchTwo(browser) {
     const cards=history.locator('.log-card'),lines=cards.locator('.log-set-line');
     assert.deepEqual(await cards.locator('.log-card-head b').allTextContents(),[squat,chest,pull,fly]);
     assert.equal(await lines.count(),historyLogs.length);
-    assert.match(await cards.first().innerText(),/增肌[\s\S]*共 5 组[\s\S]*热身[\s\S]*80 kg · 杠铃总重[\s\S]*5 次[\s\S]*实休 2分40秒 \/ 推荐 3分/);
+    assert.match(await cards.first().innerText(),/增肌[\s\S]*共 5 组[\s\S]*热身[\s\S]*每侧挂片 30 kg · 总重 80 kg[\s\S]*5 次[\s\S]*实休 2分40秒 \/ 推荐 3分/);
     assert.match(await cards.last().innerText(),/跳过/);
     assert.equal(await history.locator('button.log-set-line').count(),historyLogs.filter(row=>!row.skip).length);
     assert.equal(await history.getByRole('button',{name:/撤回整场/}).count(),1);
@@ -600,7 +606,6 @@ async function exerciseBatchTwo(browser) {
     await assertSpacing(gym,'新健身房名称','新建并切换');
     await capture('batch2-375-gym',gym);
     await gym.getByLabel('新健身房名称').fill('公司健身房');
-    page.once('dialog',dialog=>dialog.accept());
     await button('新建并切换',gym).click();
     const created=await snapshot(),companyId=created.currentGymId;
     assert.notEqual(companyId,'gym-default');
@@ -687,10 +692,11 @@ async function exerciseBatchTwo(browser) {
     const entry=page.locator(`.today-set-list [data-set-id="${rowId}"]`);
     await page.locator('.today-sets > summary').click();
     await entry.click();
-    assert.match(await correction.innerText(),/史密斯深蹲 · 热身组[\s\S]*机台总载荷 · lb/);
+    assert.match(await correction.innerText(),/史密斯深蹲 · 热身组[\s\S]*每侧挂片 · kg/);
     await assertSpacing(correction,'次数','保存更正');
     await capture('batch2-375-correction',correction);
-    await correction.getByLabel('重量（lb）').fill('125');
+    await correction.getByLabel('每侧挂片（kg）').fill('22.5');
+    assert.match(await correction.innerText(),/史密斯杆 10 kg · 总重 55 kg/);
     await correction.getByLabel('次数',{exact:true}).fill('151');
     await button('保存更正',correction).click();
     assert.equal(await correction.isVisible(),true);
@@ -698,9 +704,9 @@ async function exerciseBatchTwo(browser) {
     await correction.getByLabel('次数',{exact:true}).fill('11');
     await button('保存更正',correction).click();
     const restAfter=await session();
-    assert.deepEqual(restAfter,{...restBefore,logs:[{...restBefore.logs[0],rawLoad:125,kg:56.699,reps:11}]});
+    assert.deepEqual(restAfter,{...restBefore,logs:[{...restBefore.logs[0],rawLoad:22.5,kg:22.5,totalLoad:55,reps:11}]});
     assert.equal(await page.locator('#restBox').isVisible(),true);
-    assert.match(await entry.innerText(),/125 lb.*11 次/);
+    assert.match(await entry.innerText(),/每侧挂片 22\.5 kg · 总重 55 kg.*11 次/);
     await button('结束休息').click();
     if(await page.locator('#delay').isHidden())await page.locator('#timerPhase').click();
     await page.locator('#delay').selectOption('0');
@@ -721,6 +727,9 @@ async function exerciseBatchTwo(browser) {
     await page.locator('[onclick="finishSet(false)"]').click();
     assert.equal(await page.locator('#done').isVisible(),true);
     assert.equal(await page.locator('#overview').isVisible(),true);
+    const pose=page.locator('#stretch img');
+    await pose.evaluate(image=>image.decode());
+    assert.ok(await pose.evaluate(image=>image.naturalWidth>0&&image.src.startsWith('data:image/svg+xml')));
     await entry.click();
     await correction.getByLabel('次数',{exact:true}).fill('9');
     await button('保存更正',correction).click();

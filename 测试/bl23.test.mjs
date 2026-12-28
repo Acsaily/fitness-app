@@ -27,12 +27,14 @@ function pageFunction(name){
 class Element {
  constructor(tag){this.tag=tag;this.dataset={};this.children=[];this.value='';this.textContent=''}
  append(...children){this.children.push(...children)}
+ add(option){this.append(option)}
  replaceChildren(...children){this.children=children}
  setAttribute(key,value){this[key]=value}
  addEventListener(key,handler){this['on'+key]=handler}
  before(){}
  after(){}
  setPointerCapture(){}
+ scrollIntoView(){}
  remove(){this.removed=true}
  showModal(){this.open=true}
  close(){this.open=false}
@@ -298,7 +300,7 @@ test('最近常用按实做频次、同频最近排序，去重组 ID，不含�
  search('杠铃深蹲');assert.deepEqual(recent(),['杠铃深蹲']);
 });
 
-test('手机端、Android 打包与 WebView 只加载七份离线脚本，应用移除联网权限',()=>{
+test('手机端、Android 打包与 WebView 只加载七份离线脚本，清单无权限声明',()=>{
  const expected=['stats-model','voice','catalog','training','session','archive','plan'].map(name=>`fitness-${name}.js`);
  const sources=Array.from(html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/gi),match=>match[1]);
  assert.deepEqual(sources,expected);
@@ -310,7 +312,9 @@ test('手机端、Android 打包与 WebView 只加载七份离线脚本，应用
  assert.ok(whitelist,'未找到 WebView 脚本白名单');
  assert.deepEqual(bundled.sort(),expected.sort());
  assert.deepEqual(Array.from(whitelist[1].matchAll(/"([^"]+)"/g),match=>match[1]).sort(),expected);
- assert.match(read('android/app/src/main/AndroidManifest.xml'),/<uses-permission android:name="android\.permission\.INTERNET" tools:node="remove"\/>/);
+ for(const variant of ['main','debug']){
+  assert.doesNotMatch(read(`android/app/src/${variant}/AndroidManifest.xml`),/<(?:uses-permission|permission)\b/);
+ }
  assert.match(html,/connect-src 'none'/);
 });
 
@@ -335,8 +339,10 @@ test('仅按页面顺序执行本地脚本，首次启动、记组和重新打�
   const elements=new Map(Array.from(html.split('<script')[0].matchAll(/\bid="([^"]+)"/g),match=>[match[1],new Element('div')]));
   const byId=id=>elements.get(id)??elements.get('overviewRows').nodes.find(child=>child.id===id);
   byId('gym').prepend=child=>byId('gym').children.unshift(child);
+  byId('prior').getBoundingClientRect=()=>({bottom:450});
   setupDials(byId);
   const app={
+   innerWidth:375,innerHeight:812,
    structuredClone,crypto,addEventListener(){},scrollTo(){},setInterval(){},setTimeout(){},
    Option:class {constructor(text,value){this.text=text;this.value=value}},
    localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
@@ -564,7 +570,7 @@ test('删除最后空卡清除跳过日志，撤销时原组 ID 和跳过状态�
 });
 
 function dials(){
- const app=page('wheel','currentBasis','switchLoadBasis','updateWheelValues','cardItem','recordKind','changeCard','updateTodayQueue','currentDraft','commitState',
+ const app=page('queue','equipmentControls','select','saveGym','openStretch','closeStretch','barControls','wheel','currentBasis','switchLoadBasis','updateWheelValues','cardItem','recordKind','changeCard','updateTodayQueue','currentDraft','commitState',
   'actualContext','contextKey','feedbackKey','showFeedback','showQuickLoads','showStepSetting','readNumber','measured','readable','saveDraft','changeLesson',
   'openWheel','closeWheel','showWheelUnits','finishSet','remainingRest','beginRest','endRest','elapsed',
   'undoQueueChange','executionReferences','render','showOverview','cardRail','weightLabel','showLoad','loggedSetLoad','loggedSetValue','loggedSetQuantity','loggedSetTag');
@@ -572,15 +578,17 @@ function dials(){
  setupDials(element);
  const lesson=session();
  const state=app.state;
+ archive.migrateBars(state);
  state.sessions[today]=lesson;
  state.currentGymId='gym-default';
  for(const id of ['exactQuantity','exactLoad','stepSize'])Object.assign(element(id),{min:0,validity:{valid:true}});
  Object.assign(element('stepSize'),{min:.01,max:100});
  let serial=0;
  Object.assign(app,{lesson,modes:['短组','增肌','耐力'],cues:[],loadIn:training.loadIn,
+  Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value}},
   showGymBar(){},showLock(){},missingMovement:()=>false,massPicker:()=>null,
-  tick(){},queue:()=>queueFor(app.lesson),active:()=>app.queue()[app.lesson.logs.length],
-  equipmentControls:()=>()=>({massUnit:'kg'}),crypto:{randomUUID:()=>`change-${++serial}`},
+  tick(){},active:()=>app.queue()[app.lesson.logs.length],
+  crypto:{randomUUID:()=>`change-${++serial}`},
   tweak:{open:false},voice:{stop(){},unlock(){}},checkDay:()=>true,storeState(){},revealActiveCard(){},
   alert:message=>{app.warning=message},
   matchMedia:()=>({matches:true}),innerWidth:375});
@@ -629,20 +637,20 @@ test('WebView 记完本组先记录再防连点，400 毫秒后可重试',contex
 
 test('活跃卡与同条件末组自动承接，动态刻度和休息中拨动不抹零，单击才打开精确输入',()=>{
  const app=dials(),dial=app.$('loadPick');
- const item=itemFor('杠铃深蹲'),row={...item,kg:77.25,reps:9,gymId:app.state.currentGymId,skip:false};
+ const item=itemFor('杠铃深蹲'),row={...item,unit:'每侧挂片',barKg:20,kg:77.25,reps:9,gymId:app.state.currentGymId,skip:false};
  app.lesson.plan.items=[item];
  app.state.sessions[previous]=session({...row,kg:70,reps:12},row,{...row,gymId:'other',kg:44},{...row,method:2,reps:1});
  app.lesson.rest={until:99999999};
  app.render();
  assert.ok(app.$('overviewRows').nodes.includes(app.$('work')));
  assert.deepEqual([app.kg.val(),app.rep.val()],[77.25,9]);
- assert.deepEqual(dial.children.map(cell=>cell.textContent),[76.75,77.25,77.75]);
+ assert.deepEqual(dial.children.map(cell=>cell.textContent),[76,77.25,78.5]);
  dial.nextElementSibling.onclick();
  const draft=app.lesson.setDrafts[app.active().slotId];
- assert.deepEqual([draft.weight,draft.quantity],[77.75,9]);
+ assert.deepEqual([draft.weight,draft.quantity],[78.5,9]);
  dial.previousElementSibling.onclick();app.kg.restore();assert.equal(app.kg.val(),77.25);
  app.kg.set(350.25);dial.onwheel({deltaY:1,preventDefault(){}});
- assert.equal(app.kg.val(),350.75);assert.equal(app.lesson.rest.until,99999999);
+ assert.equal(app.kg.val(),351.5);assert.equal(app.lesson.rest.until,99999999);
  for(const value of [0,1.25,77.25,300.25,499.99,500]){
   app.kg.set(value);app.kg.restore();assert.equal(dial.children[1].textContent,value);
  }
@@ -757,9 +765,10 @@ test('切方法与动作即时刷新次数参考和上限，精确输入可放�
 test('热身不受短组限制，历史推荐及末组超限均放宽，快捷按钮回填重量和次数',()=>{
  const app=dials(),item=itemFor('硬拉',2,0),dial=app.$('repPick'),quick=app.$('quickLoads');
  app.lesson.plan.items=[{...item,warmupSets:1}];
- const row={...item,gymId:app.state.currentGymId,kg:77.25,reps:9,skip:false};
+ const row={...item,unit:'每侧挂片',barKg:20,gymId:app.state.currentGymId,kg:77.25,reps:9,skip:false};
  app.state.sessions[previous]=session(row,{...row,kg:82.5,reps:1});
- app.render();assert.equal(dial['aria-valuemax'],150);assert.ok(quick.hidden);
+ app.render();assert.equal(dial['aria-valuemax'],150);assert.equal(quick.hidden,false);
+ assert.match(quick.text,/填推荐热身.*填上次重量/);
  app.rep.set(20);app.finishSet(false);
  assert.equal(app.lesson.logs[0].reps,20);
  assert.equal(dial['aria-valuemax'],150);assert.equal(quick.hidden,false);
@@ -772,7 +781,7 @@ test('热身不受短组限制，历史推荐及末组超限均放宽，快捷�
 test('上次实做超限只放宽同方法，换方法后清空参考和最近反馈',()=>{
  const app=dials(),item=itemFor('硬拉',2,0),dial=app.$('repPick'),quick=app.$('quickLoads');
  app.lesson.plan.items=[item];
- app.state.sessions[previous]=session({...item,gymId:app.state.currentGymId,kg:77.25,reps:9,skip:false});
+ app.state.sessions[previous]=session({...item,unit:'每侧挂片',barKg:20,gymId:app.state.currentGymId,kg:77.25,reps:9,skip:false});
  app.render();assert.equal(dial['aria-valuemax'],150);assert.equal(app.rep.val(),9);
  clickMethod(app,'增肌');
  assert.equal(dial['aria-valuemax'],12);assert.equal(app.rep.val(),0);
@@ -780,7 +789,7 @@ test('上次实做超限只放宽同方法，换方法后清空参考和最近�
 });
 
 test('增肌连续达标在休息中进阶，杠铃加档、辅助减档至多降到零，下一组重绘保留',()=>{
- for(const [name,weight,expected] of [['杠铃深蹲',77.25,78.5],['辅助引体向上',10,8.75],['辅助引体向上',.5,0]]){
+ for(const [name,weight,expected] of [['杠铃深蹲',77.25,78.75],['辅助引体向上',10,8.75],['辅助引体向上',.5,0]]){
   const app=dials(),box=app.$('setFeedback'),recent=app.$('progressAdvice');
   app.lesson.plan.items=[itemFor(name,3)];app.render();
   app.$('stepSize').value='1.25';app.$('saveStep').onclick();
@@ -819,7 +828,7 @@ test('短组进阶随横滑和方法切换隔离，返回同动作同方法后�
  clickMethod(app,'增肌');checkEmpty();
  clickMethod(app,'短组');assert.equal(box.hidden,false);assert.match(quick.text,/80 kg.*6 次/);
  box.children.find(node=>node.textContent==='选择下一档重量').onclick();
- assert.deepEqual([app.kg.val(),app.rep.val()],[80.5,6]);
+ assert.deepEqual([app.kg.val(),app.rep.val()],[81.25,6]);
 });
 
 test('40 秒耐力按两组计时和节奏达标，切换辅助与负重时重新匹配提醒',()=>{
@@ -838,8 +847,124 @@ test('40 秒耐力按两组计时和节奏达标，切换辅助与负重时重�
 
 test('进阶、最近反馈与快捷按钮均位于活跃卡滚轮旁，Android 资源清单包含统计模型',()=>{
  const work=html.slice(html.indexOf('id="work"'),html.indexOf('id="recordSet"'));
- assert.match(work,/id="progressAdvice"[^>]*><\/p>\s*<div id="setFeedback"[^>]*><\/div>\s*<div class="wheelrow">[\s\S]*id="repPick"[\s\S]*id="quickLoads"/);
+ assert.match(work,/id="progressAdvice"[^>]*><\/p>\s*<div id="setFeedback"[^>]*><\/div>\s*<div id="barControls"[^>]*><\/div>\s*<div class="small" id="prior"><\/div>\s*<div class="wheelrow">[\s\S]*id="repPick"[\s\S]*id="quickLoads"/);
  assert.doesNotMatch(work,/<details/);
  const gradle=read('android/app/build.gradle');
  assert.ok(gradle.includes("from(rootProject.file('../fitness-stats-model.js'))"));
+});
+
+function switchedGym(name,warmupSets=1){
+ const app=dials(),item={...itemFor(name),unit:app.asUnit(name),warmupSets};
+ app.lesson.plan.items=[item];
+ app.currentGym().name='原场馆';
+ const bar=training.defaultBar(item);
+ const row={...item,id:'foreign',gymId:app.state.currentGymId,kg:30,rawLoad:30,reps:9,skip:false,
+  ...(bar?{...bar,totalLoad:training.total(30,bar.barKg)}:{})};
+ app.state.sessions[previous]=session(row,{...row,kg:100,skip:true},{...row,kg:100,warmup:true});
+ app.render();app.kg.set(87);app.saveDraft();
+ app.saveGym(archive.addGym(app.state,{id:'new',name:'新馆',createdAt:today}),()=>{});
+ return {app,row};
+}
+
+test('BL26 · 新馆自动回填杠铃、小曲杆和哑铃，热身可点填，较早的本馆组优先',()=>{
+ for(const [name,warm] of [['硬拉',15],['杠铃弯举',17.5],['哑铃肩举',19]]){
+  const {app,row}=switchedGym(name),quick=app.$('quickLoads');
+  assert.match(app.$('prior').text,/跨馆参考 · 来自 原场馆/);
+  assert.equal(app.kg.val(),warm);
+  app.rep.set(16);quick.children[1].onclick();
+  assert.equal(app.kg.val(),30);assert.equal(app.rep.val(),16);
+  quick.children[0].onclick();assert.equal(app.kg.val(),warm);
+  app.finishSet(false);
+  assert.equal(app.kg.val(),30);assert.equal(app.rep.val(),9);
+  assert.match(app.$('prior').text,/跨馆参考 · 来自 原场馆/);
+  app.state.sessions['2030-12-01']=session({...row,id:'local',gymId:'new',kg:10,rawLoad:10,totalLoad:row.barKg?20+row.barKg:undefined});
+  app.render();assert.equal(app.kg.val(),10);assert.doesNotMatch(app.$('prior').text,/跨馆/);
+ }
+});
+
+test('BL26 · 专机、绳索、辅助与史密斯的外馆负荷只读，本馆目标可反推热身和点填',()=>{
+ for(const name of ['坐姿器械推胸','绳索面拉','辅助引体向上','史密斯深蹲']){
+  const {app}=switchedGym(name),quick=app.$('quickLoads');
+  assert.match(app.$('prior').text,/本馆暂无记录 · 外馆曾用/);
+  assert.equal(app.kg.val(),0);assert.ok(quick.children.every(button=>button.disabled));
+  app.kg.set(30);app.$('targetWarmup').onclick();
+  const warm=name==='史密斯深蹲'?17.5:19;
+  assert.equal(app.kg.val(),warm);assert.ok(quick.children[1].disabled);
+  app.kg.set(0);quick.children[0].onclick();assert.equal(app.kg.val(),warm);
+  if(name==='史密斯深蹲')assert.match(app.$('prior').text,/建议每侧 17.5 kg（总重 45 kg）/);
+  app.rep.set(10);app.finishSet(false);
+  assert.equal(app.kg.val(),0);assert.equal(app.rep.val(),0);
+  assert.match(app.$('prior').text,/仅供查看/);
+ }
+});
+
+test('BL26 · 选杆按馆与动作记忆，步进与空杆联动，换杆保持历史总重，旧计划快照不变',()=>{
+ const app=dials(),item={...itemFor('硬拉'),unit:'杠铃总重',kg:80,rawLoad:80};
+ app.lesson.plan.items=[item];app.render();
+ assert.match(app.$('barTotal').text,/总重 = 80 kg（每侧 30×2 \+ 奥杆 20 kg）/);
+ const controls=()=>app.$('barControls').children;
+ function choose(label){
+  const picker=controls()[0];
+  picker.value=picker.children.find(option=>option.textContent===label).value;picker.onchange();
+ }
+ const steps=controls()[2];steps.value='2.5';steps.onchange();app.$('loadPick').nextElementSibling.onclick();
+ assert.equal(app.kg.val(),32.5);assert.match(app.$('barTotal').text,/总重 = 85 kg/);
+ choose('女子杆 15 kg');assert.match(app.$('barTotal').text,/总重 = 80 kg/);
+ choose('自定义');const input=controls()[1];input.value='12';input.validity={valid:true};input.onchange();
+ assert.equal(app.actualRig().barKg,12);
+ assert.equal(training.barFor(app.state,item,'other').barKg,20);
+ assert.equal(training.barFor(app.state,itemFor('杠铃深蹲')).barKg,20);
+ app.kg.set(0);app.rep.set(8);app.finishSet(false);
+ const first=app.lesson.logs[0];
+ assert.deepEqual([first.unit,first.rawLoad,first.kg,first.totalLoad,first.barKg],['每侧挂片',0,0,12,12]);
+ assert.match(app.loggedSetLoad(first),/每侧挂片 0 kg · 总重 12 kg/);
+ choose('纯挂片/无杆 0 kg');
+ assert.equal(app.kg.val(),6.25);assert.equal(first.totalLoad,12);
+ assert.deepEqual(app.lesson.plan.items[0],item);
+});
+
+test('BL26 · 早期课表省略口径时沿用原总重，旧快照保留，显式每侧不重复折算',()=>{
+ const app=dials();
+ app.lesson.plan.items=[{...app.ex('硬拉',1),kg:60,warmupSets:0}];
+ app.render();
+ assert.equal(app.kg.val(),20);assert.match(app.$('barTotal').text,/总重 = 60 kg/);
+ assert.equal(app.lesson.plan.items[0].unit,undefined);
+ app.lesson.plan.items[0].unit='每侧挂片';
+ app.render();assert.equal(app.kg.val(),60);assert.match(app.$('barTotal').text,/总重 = 140 kg/);
+});
+
+test('BL26 · 同一动作换杆后按总重排名和统计负荷量，原始每侧记录不变',()=>{
+ const app=page('drawTrend','sessionReference','readable','loggedSetValue','showLoad','canonicalSeriesKey');
+ app.Option=class{constructor(text,value){this.text=text;this.value=value}};
+ app.document.createElementNS=(_,tag)=>new Element(tag);
+ app.metricKey='volume';app.selectedPoint=today;
+ const select=app.$('statMetric');
+ Object.defineProperty(select,'selectedOptions',{get:()=>select.children.filter(option=>option.value===select.value)});
+ const records=[[30,20],[32.5,10]].map(([plate,barKg])=>({d:today,r:{
+  name:'硬拉',method:1,reps:8,unit:'每侧挂片',kg:plate,rawLoad:plate,barKg,totalLoad:training.total(plate,barKg)
+ }}));
+ app.drawTrend(records);
+ assert.match(app.$('plotDetail').text,/按总重.*1240 kg·次.*最重组.*每侧挂片 30 kg · 总重 80 kg/);
+ assert.deepEqual(records.map(entry=>entry.r.kg),[30,32.5]);
+ assert.equal(app.canonicalSeriesKey('["硬拉",1,"杠铃总重",""]'),'["硬拉",1,"每侧挂片",""]');
+});
+
+test('BL26 · 实际换卡后结算才出现拉伸，暂停、换边、下一项、跳过和补拉不写入档案',()=>{
+ const app=dials(),sounds=[],host=app.$('stretch');
+ app.voice.play=name=>sounds.push(name);
+ app.lesson.plan.items=[itemFor('硬拉',1)];
+ app.render();assert.ok(host.hidden);assert.ok(app.$('stretchEntry').hidden);
+ app.changeCard(0,{type:'replace',item:itemFor('坐姿器械推胸',1)});
+ app.rep.set(10);app.finishSet(false);
+ const snapshot=JSON.stringify(app.state);
+ assert.equal(app.$('done').hidden,false);assert.equal(host.hidden,false);
+ assert.match(host.text,/胸大肌/);assert.doesNotMatch(host.text,/臀大肌|腘绳肌/);
+ const click=title=>host.nodes.find(node=>node.tag==='button'&&node.textContent===title).onclick();
+ click('回家舒展 · 约 6 分钟');click('馆内速拉 · 约 3 分钟');
+ click('开始');click('暂停');host.advance(Date.now()+61000);
+ assert.match(host.text,/左侧/);click('继续');host.advance(Date.now()+31000);
+ assert.match(host.text,/换边 · 右侧/);click('下一项');click('跳过拉伸');
+ assert.ok(host.hidden);assert.equal(host.advance,null);assert.ok(!app.$('stretchEntry').hidden);
+ app.openStretch();assert.match(host.text,/静态拉伸用于放松/);assert.ok(sounds.includes('start'));
+ assert.equal(JSON.stringify(app.state),snapshot);
 });

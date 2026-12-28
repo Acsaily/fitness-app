@@ -1,7 +1,194 @@
+const stretchSvg=(()=>{
+  const ink='#142b4b',near='#f1f8ff',far='#97b8d7',warm='#ff8c5a',blue='#7bd0ff';
+  const line=(path,color,width)=>`<path d="${path}" stroke="${color}" stroke-width="${width}"/>`;
+  const body=path=>`<path d="${path}" fill="#cce3f8" stroke="${ink}" stroke-width="1.5"/>`;
+  const limb=(path,width=8,color=near)=>line(path,ink,width+2.5)+line(path,color,width);
+  const target=(path,width=8)=>line(path,warm,width);
+  const guide=path=>line(path,'#7699bc',2.5);
+  const arrow=path=>limb(path,3.5,blue);
+  const head=(cx,cy,radius,profile=false)=>`<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${near}"/>`+
+    (profile?`<path fill="${near}" d="M${cx-radius+2} ${cy-4}l-5 7h6Z"/>`:'');
+  const floor=guide('M12 132H144');
+  const wall=guide('M21 132V9M14 24l7 -7M14 48l7 -7M14 72l7 -7M14 96l7 -7M14 120l7 -7');
+  const upper=limb('M63 105L59 129M93 105L97 129',17,far)+
+    body('M71 32V39L54 43Q46 46 51 61L60 92L56 111Q78 118 100 111L96 92L105 61Q110 46 102 43L85 39V32Z');
+  const front=upper+head(78,21,13);
+  const standing=limb('M71 70L63 126H55M85 70L93 126H101',9);
+  const profile=body('M72 23L71 30Q61 38 68 52L69 71Q77 79 88 71L84 52Q92 34 81 30L80 23Z')+head(75,15,9,true);
+  const poses={
+    '胸大肌':['正面','转离门框','肩膀放松',
+      guide('M133 131V8H98M141 131V8')+front+
+      limb('M53 48L41 82L45 112',10,far)+limb('M102 49L130 49V15',10)+
+      target('M85 54Q94 49 104 50M85 61L98 56',7)+
+      arrow('M100 76Q74 93 47 72M48 83L47 72L58 71')],
+    '背阔肌':['侧面','臀部后坐','拉长腋下',
+      wall+floor+limb('M104 70L81 96L87 126H77',9,far)+limb('M111 69L94 96L104 126H92',10)+
+      limb('M67 47L66 69L86 85',7,far)+body('M59 44L66 37Q82 42 100 56L114 62Q124 70 111 77L94 67Q72 62 59 44Z')+
+      line('M62 46L54 43',near,8)+head(49,43,9,true)+limb('M69 43L46 21L24 12V7')+target('M74 51Q83 58 98 62')+
+      arrow('M113 48L140 61M129 65L140 61L136 50')],
+    '上背肌群':['背面','双肘前送','肩胛分开',
+      limb('M53 50Q31 72 58 73M103 50Q125 72 98 73',12,far)+front+
+      target('M69 52Q60 60 68 72M87 52Q96 60 88 72',11)+
+      limb('M47 46L65 54M109 46L91 54',8)+line('M78 45V80',far,2)+
+      arrow('M68 85L38 92M45 82L38 92L49 97M88 85L118 92M111 82L118 92L107 97')],
+    '三角肌前束':['侧面','身体转开','手掌贴墙',
+      guide('M139 10V131M139 43l7 -7M139 68l7 -7M139 93l7 -7M139 118l7 -7')+
+      limb('M68 105L59 128M83 105L91 128',16,far)+limb('M65 50L49 79L48 108',10,far)+
+      body('M63 31L64 40Q50 54 60 71L62 108Q74 115 94 108L85 78Q98 46 77 40L76 31Z')+
+      head(66,21,13,true)+limb('M78 52L104 71L134 76V63',10)+target('M71 56Q70 45 81 49',10)+
+      arrow('M88 87Q58 100 31 78M33 90L31 78L43 78')],
+    '三角肌侧束':['正面','斜向对侧腰','避免耸肩',
+      front+limb('M53 50L44 78L87 71',10,far)+limb('M103 49L81 80L50 100',11)+
+      limb('M74 77Q85 80 89 70',7)+target('M102 46Q110 49 103 59',9)+
+      arrow('M92 90L64 109M68 98L64 109L76 109')],
+    '三角肌后束':['正面','横拉向胸口','沉肩',
+      front+limb('M52 51L68 85L74 46',10,far)+limb('M104 49L68 58L31 55',11)+
+      limb('M69 72L74 45',9)+target('M107 56Q113 46 102 44',9)+
+      arrow('M63 39L29 39M38 31L29 39L38 47')],
+    '股四头肌':['侧面','脚跟靠臀','双膝并拢',
+      wall+floor+limb('M73 70L70 98L71 126H60',10,far)+limb('M72 37L46 44L25 35V25',8,far)+profile+
+      limb('M81 71L81 99L104 78L115 87',10)+limb('M79 37L99 53L104 78')+
+      target('M79 76L79 92')+arrow('M126 89Q130 73 114 63M126 62L114 63L116 74')],
+    '腘绳肌':['侧面','从髋部前倾','脚跟着地',
+      floor+limb('M98 72L83 100L102 126H90',10,far)+limb('M94 74L61 97L38 126L29 114',10)+
+      limb('M61 44L48 67L65 91',7,far)+body('M55 43L63 35Q83 45 104 68Q110 81 93 81L68 61Q56 56 55 43Z')+
+      head(49,32,10,true)+limb('M65 46L59 69L71 89')+target('M88 81L68 96')+
+      arrow('M45 12Q20 20 21 49M13 40L21 49L30 40')],
+    '臀大肌':['正面','屈髋前倾','别压膝盖',
+      floor+guide('M32 94H137M47 94L40 131M110 94L118 131')+
+      limb('M69 84L54 86L54 126H42',11,far)+
+      body('M67 30L49 38L61 85Q78 94 96 85L96 38L81 30Z')+head(70,24,12)+
+      limb('M52 42L31 62L36 90M93 42L129 49L133 90',7)+
+      limb('M88 85L120 58',13,far)+limb('M120 58L55 75L45 66',10)+target('M85 84Q92 87 98 78',9)+
+      arrow('M24 25Q11 42 19 61M10 54L19 61L23 50')],
+    '小腿肌群':['侧面','重心前移','后跟贴地',
+      wall+floor+limb('M79 75L44 89L43 126H32',10,far)+limb('M53 44L25 55V44',7,far)+
+      body('M47 30L56 26Q71 29 72 45L89 70Q88 82 76 78L51 49Z')+head(47,21,9,true)+
+      limb('M59 39L25 36V26')+limb('M82 73L106 99L130 126H116',10)+target('M109 101L121 115')+
+      arrow('M60 66H30M39 58L30 66L39 74')],
+    '腹肌':['正面','躯干侧弯','骨盆稳定',
+      floor+standing+body('M55 37L64 31Q88 33 88 70Q79 77 67 70Q71 54 54 47Z')+head(55,25,9)+
+      limb('M56 43L49 63L55 86',7,far)+limb('M74 39Q69 13 39 10')+target('M80 45Q85 55 84 65')+
+      arrow('M103 43Q98 18 78 10M90 8L78 10L82 22')],
+    '腰背':['斜侧面','上身放松','前臂搭腿',
+      floor+guide('M75 84H122M82 85L85 131M115 85L121 131')+
+      limb('M93 78L43 80L32 126H21',11,far)+limb('M101 78L72 85L76 126H64',11)+
+      body('M49 49Q85 18 108 67L111 78Q104 86 91 78Q81 55 60 63L49 59Z')+
+      head(39,57,11,true)+target('M89 50Q99 57 102 70',10)+
+      limb('M56 55L52 72L29 79',8,far)+limb('M66 52L83 73L55 84')+
+      arrow('M113 27Q130 42 129 62M121 53L129 62L137 53')],
+    '屈肘肌群':['侧面','手臂后抬','掌心向外',
+      limb('M58 106L50 128M73 106L84 128',16,far)+limb('M52 51L37 81L40 111',10,far)+
+      body('M50 32L50 40Q34 53 47 76L46 109Q63 114 83 109L72 78Q86 48 64 40L64 31Z')+
+      head(52,21,13,true)+limb('M64 51L97 70L131 84',11)+target('M70 57Q79 66 91 69',9)+
+      line('M129 81L141 84M129 87L140 90',near,3)+arrow('M114 65Q128 56 132 36M122 43L132 36L138 47')],
+    '肱三头肌':['背面','轻托手肘','收住肋骨',
+      limb('M66 112L62 130M90 112L94 130',15,far)+body('M72 52L56 59L63 111Q78 118 94 111L100 59L84 52Z')+
+      head(78,41,12)+limb('M98 63L111 31L55 17',9,far)+limb('M58 61L51 18L75 60',10)+
+      target('M55 54L51 29',9)+limb('M61 17Q49 11 47 21',7)+arrow('M17 22L36 22M28 15L36 22L28 29')],
+    '前臂肌群':['斜侧面','手指向下','手肘放松',
+      limb('M107 105L98 128M123 105L132 128',16,far)+
+      body('M100 34L96 42Q85 48 97 77L96 111Q112 116 133 110L128 79Q143 49 115 40L114 32Z')+
+      head(105,23,13,true)+limb('M100 51L72 89L29 78',10,far)+
+      limb('M117 52L71 52L28 52L24 75',10)+target('M64 50L36 50',8)+
+      limb('M39 80L22 76',7)+arrow('M13 41Q5 58 12 74M5 68L12 74L17 65')],
+    '髋屈肌群':['侧面','骨盆前移','收腹不塌腰',
+      floor+limb('M73 71L40 90L39 126H27',10,far)+limb('M70 37L55 51L69 61',7,far)+profile+
+      limb('M80 71L98 105L130 123L122 128',10)+target('M76 67L84 82',9)+
+      limb('M80 36L96 52L83 61',7)+arrow('M61 68H29M38 60L29 68L38 76')],
+    '髋内收肌':['正面','向屈膝侧移','两脚贴地',
+      floor+limb('M58 77L28 91L28 126H17',10,far)+limb('M68 77L103 102L133 126H121',10)+
+      body('M47 39L34 45L49 80Q64 86 77 76L60 40Z')+line('M50 43L47 35',near,8)+head(45,29,10)+
+      limb('M38 47L25 66L39 84M59 46L79 62L72 69',7)+target('M73 84L97 102')+
+      arrow('M120 66H90M99 58L90 66L99 74')],
+    '髋外展肌':['正面','臀部靠墙','近墙脚在后',
+      floor+guide('M132 8V132M132 22l7 -7M132 46l7 -7M132 70l7 -7M132 94l7 -7M132 118l7 -7')+
+      limb('M94 72L73 99L54 126H45',9,far)+limb('M79 72L84 99L87 126H97',10)+
+      body('M62 32L81 32Q79 50 100 68L96 78L75 77L62 53Z')+line('M71 35L70 26',near,8)+head(70,19,10)+
+      limb('M79 36L104 45L128 34V24M62 37L47 58L73 66',7)+target('M91 61Q102 70 92 79')+
+      arrow('M105 69H124M116 62L124 69L116 76')],
+    '轻活动':['侧面','原地慢走','轻摆双臂',
+      floor+limb('M72 70L49 91L61 113H51',10,far)+limb('M72 37L94 54L110 59',8,far)+profile+
+      limb('M82 72L86 98L86 126H74',10)+limb('M79 37L62 60L40 52')+
+      target('M69 74L54 87')+target('M76 41L65 56',7)+
+      arrow('M36 108Q27 98 32 82M23 89L32 82L38 92M59 73Q34 70 27 48M23 59L27 48L38 53')]
+  };
+  return (muscle,mirror=false)=>{
+    const [view,direction,tip,pose]=poses[muscle];
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 140" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <g${mirror?' transform="translate(156 0) scale(-1 1)"':''}>${pose}</g>
+      <path d="M157 20V120" stroke="#385475"/>
+      <g text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold">
+        <text x="209" y="29" font-size="12" font-weight="normal" fill="#bfd4ed">${view}</text>
+        <text x="209" y="54" fill="${warm}">${muscle}</text>
+        <text x="209" y="87" fill="${blue}">${direction}</text>
+        <text x="209" y="111" fill="${near}">${tip}</text>
+      </g>
+    </svg>`;
+  };
+})();
+
 /* Shared reference rules. Actual speed and technique remain the user's stop criteria. */
 window.FitnessTraining = {
   kind(name) { return (window.FitnessCatalog||[]).find(m=>m.name===name)?.recordKind||'reps'; },
   canonicalBasis(unit) { return unit==='器械'?'器械配重':unit; },
+  barPresets:{奥杆:20,小曲杆:10,史密斯杆:10,女子杆:15,'纯挂片/无杆':0},
+  defaultBar(item) {
+    const move=window.FitnessCatalog?.find(entry=>entry.name===item.name);
+    const smith=move?.capability==='smith'||item.name.includes('史密斯');
+    const custom=!move&&(item.usesBar||item.useBar||item.barPreset||['用杆','杠铃总重','每侧挂片'].includes(item.unit));
+    if(!smith&&move?.capability!=='barbell'&&!custom)return null;
+    const barPreset=smith?'史密斯杆':/曲杆|^坐姿杠铃颈[前后]推举$|^杠铃弯举$/.test(item.name)?'小曲杆':'奥杆';
+    return {barPreset,barKg:this.barPresets[barPreset]};
+  },
+  barFor(state,item,gymId=state.currentGymId) {
+    const action=state.actions.find(entry=>entry.name===item.name);
+    const bar=this.defaultBar(action||item);
+    if(!bar)return null;
+    const saved=state.bars?.[JSON.stringify([gymId,item.name])];
+    return saved&&Number.isFinite(saved.barKg)&&saved.barKg>=0?saved:bar;
+  },
+  total(plate,barKg) { return Number((plate*2+barKg).toFixed(4)); },
+  resistance(row) {
+    if(row.unit!=='每侧挂片')return row.kg;
+    return row.totalLoad??this.total(row.kg,row.barKg??this.defaultBar(row)?.barKg??0);
+  },
+  plateFor(total,barKg,step=1.25) {
+    return Math.max(0,Math.round((total-barKg)/(2*step))*step);
+  },
+  barItem(item,bar) {
+    if(!bar)return item;
+    const result={...item,unit:'每侧挂片',massUnit:'kg'};
+    if(item.kg!=null){
+      const oldTotal=['杠铃总重','机台总载荷'].includes(item.unit);
+      result.kg=result.rawLoad=oldTotal?this.plateFor(item.kg,bar.barKg,.25):item.kg;
+    }
+    return result;
+  },
+  planLoad(state,item,gymId) {
+    const bar=this.barFor(state,item,gymId);
+    if(!bar)return item;
+    const action=state.actions.find(entry=>entry.name===item.name);
+    return this.barItem({...item,unit:item.unit??action?.legacyUnit},bar);
+  },
+  suggestedLoad(row,context) {
+    if(context.barKg==null)return this.loadIn(row,context.massUnit);
+    if(row.barKg===context.barKg||row.barKg==null)return row.kg;
+    return this.plateFor(this.resistance(row),context.barKg);
+  },
+  warmupFor(base,context) {
+    if(base==null)return {base:null,weight:0};
+    if(context.barKg!=null){
+      const weight=this.plateFor(base*.625,context.barKg);
+      return {base,weight,totalLoad:this.total(weight,context.barKg)};
+    }
+    return {base,weight:this.halfStep(base*.625)};
+  },
+  nextPlate(row,barKg,step=1.25) {
+    const total=this.resistance(row);
+    const target=this.plateFor(total+2*step,barKg);
+    return this.total(target,barKg)>total?target:target+1.25;
+  },
   loadIn(row, unit) {
     if (row.rawLoad != null && (row.massUnit || 'kg') === unit) return row.rawLoad;
     return unit === 'lb' ? row.kg / 0.45359237 : row.kg;
@@ -34,7 +221,7 @@ window.FitnessTraining = {
     return {weight:Math.round(load*100)/100,quantity:quantity||0,max:limited?high:exactMax,exactMax};
   },
   basisChoices(name, unit) {
-    if (name.startsWith('史密斯')) return [...new Set([unit,'每侧挂片','机台总载荷'])];
+    if (this.defaultBar({name,unit})) return ['每侧挂片'];
     if (unit === '器械配重' || unit === '每侧挂片' || unit === '机台总载荷') return [...new Set([unit,'器械配重','每侧挂片','机台总载荷'])];
     return [unit];
   },
@@ -52,7 +239,7 @@ window.FitnessTraining = {
       : row.reps >= low);
     const last = usable.at(-1), good = adequate.at(-1);
     const assisted = unit === '辅助重量';
-    const row = good && (assisted ? good.kg >= last.kg : good.kg <= last.kg) ? good : last;
+    const row = good && (assisted ? good.kg >= last.kg : this.resistance(good) <= this.resistance(last)) ? good : last;
     return { row, source: row === good ? '上次同条件参考工作组' : '上次实做组 · 建议保守起练' };
   },
   guidance(item, recent) {
@@ -73,7 +260,7 @@ window.FitnessTraining = {
          rest.nextName!==to.name||rest.nextMethod!==to.method)continue;
       if(from.name===to.name&&from.method===to.method) {
         if(!next||next.day!==r.day||next.name!==r.name||next.method!==r.method||next.skip||next.warmup||next.unit!==r.unit||
-           (next.rig||'')!==(r.rig||'')||Math.abs(next.kg-r.kg)>.01||Math.abs(r.kg-from.kg)>.01)continue;
+           (next.rig||'')!==(r.rig||'')||Math.abs(this.resistance(next)-this.resistance(r))>.01||Math.abs(this.resistance(r)-this.resistance(from))>.01)continue;
         if(r.method===2&&(r.seconds==null||next.seconds==null))continue;
         samples.push({sec:rest.actualSec,drop:r.method===2?next.seconds<r.seconds-5||next.reps<r.reps:next.reps<r.reps});
       } else samples.push({sec:rest.actualSec,drop:false});
@@ -100,34 +287,53 @@ Object.assign(window.FitnessTraining, {
       (row.side || '') === (context.side || '');
   },
   compatibleRows(rows, item, context) {
-    return rows.filter(r => !r.skip && !r.warmup && (r.recordKind || 'reps') === 'reps' && r.reps > 0 && Number.isFinite(r.kg) && this.sameLoadContext(r, item, context));
+    return rows.filter(r => !r.skip && !r.skipped && !r.warmup && (r.recordKind || 'reps') === 'reps' && r.reps > 0 && Number.isFinite(r.kg) && this.sameLoadContext(r, item, context));
   },
-  warmupLoad(sessions, day, item, context, plan) {
-    let latestDay = '', maximum = null;
-    for (const [date, { logs }] of Object.entries(sessions)) {
-      if (date >= day || date < latestDay) continue;
-      for (const row of logs) {
-        if (row.skip || row.warmup || !Number.isFinite(row.kg) || !this.sameLoadContext(row, item, context)) continue;
-        if (date > latestDay || row.kg > maximum.kg) {
-          latestDay = date;
-          maximum = row;
-        }
+  freeWeight(item) {
+    const move=window.FitnessCatalog?.find(entry=>entry.name===item.name);
+    if(move)return ['barbell','dumbbell'].includes(move.capability);
+    return !/史密斯|机台|器械|专机|辅助|绳索|龙门架/.test(item.name)&&
+      (item.unit==='哑铃单只'||!!this.defaultBar(item));
+  },
+  loadHistory(sessions,day,item,context,includeToday=true) {
+    const local=[],other=[];
+    for(const date of Object.keys(sessions).sort()){
+      if(date>day||!includeToday&&date===day)continue;
+      const session=sessions[date];
+      for(const entry of session.logs){
+        if(entry.name!==item.name)continue;
+        const gymId=entry.gymId||session.planGymId||session.plan?.gymId||(context.gymId?'gym-default':'');
+        const row={...entry,gymId,day:date},here=gymId===(context.gymId||'');
+        const match=here?context:{...context,gymId,rig:row.rig,rigId:row.rigId};
+        if(this.compatibleRows([row],item,match).length)(here?local:other).push(row);
       }
     }
-    const reference = maximum || plan;
-    const base = reference ? this.loadIn(reference, context.massUnit) : null;
-    return { day: latestDay, base, weight: this.halfStep((base ?? 0) * 0.625) };
+    const foreign=local.length?null:other.at(-1);
+    const cross=!!foreign&&this.freeWeight({...item,unit:context.unit});
+    const rows=cross?other.filter(row=>row.gymId===foreign.gymId):local;
+    const last=rows.at(-1),latest=rows.filter(row=>row.day===last.day);
+    const recommended=last?this.reference(latest,item,context.unit).row:null;
+    const maximum=latest.reduce((best,row)=>!best||this.resistance(row)>this.resistance(best)?row:best,null);
+    return {rows,last,recommended,maximum,foreign,cross};
+  },
+  warmupLoad(sessions, day, item, context, plan) {
+    const {maximum}=this.loadHistory(sessions,day,item,context,false);
+    const reference=maximum||plan;
+    const meta=context.unit==='每侧挂片'?{...this.defaultBar(item),...context}:context;
+    const base=!reference?null:meta.barKg!=null?this.resistance({...item,...meta,...reference}):this.loadIn(reference,meta.massUnit);
+    return {day:maximum?.day||'',...this.warmupFor(base,meta)};
   },
   progression(item, rows, row) {
     if (!row || row.skip || row.warmup || this.kind(item.name) !== 'reps') return null;
     const [low, high] = this.repRange(item);
-    const same = rows.filter(r => Math.abs(r.kg - row.kg) < .0002);
+    const comparable=entry=>Math.abs(this.resistance(entry)-this.resistance(row))<.0002;
+    const same = rows.filter(comparable);
     const upper = r => item.method === 2 ? this.enduranceReady(r) : r.reps >= high;
     if (item.method === 2 && !Number.isFinite(row.seconds)) return {kind:'hold', text:'未计时，暂无法判断耐力进阶条件。'};
     const assisted = row.unit === '辅助重量';
     if (item.method === 2 ? row.seconds < 35 : row.reps < low) return {kind:'reduce',text:assisted?'本组表现低于参考，先恢复，必要时增加一档辅助量。':'本组表现低于参考，先恢复，必要时降低阻力一档。'};
     if (!upper(row)) return {kind:'hold',text:'保持当前负荷，继续观察可比工作组。'};
-    const stable = same.length >= 2 && rows.slice(-2).every(r=>Math.abs(r.kg-row.kg)<.0002&&upper(r)) && (item.method !== 2 || Math.abs(same.at(-1).reps - same.at(-2).reps) <= 2);
+    const stable = same.length >= 2 && rows.slice(-2).every(r=>comparable(r)&&upper(r)) && (item.method !== 2 || Math.abs(same.at(-1).reps - same.at(-2).reps) <= 2);
     if (item.method !== 0 && !stable) return {kind:'observe',text:item.method === 1?'本组达到次数上限，再观察同重量下一组。':'达到参考时长，继续观察同负荷、相近节奏的表现。'};
     if(assisted&&row.kg===0)return {kind:'hold',text:'已达纯自重（0 辅助），保持稳定后可手动切换为额外负重。'};
     return {kind:'increase',stable,text:`${stable?'连续可比组达标':'本组达到短组参考上限'}。若动作、速度与恢复均合适，可尝试${assisted?'减少辅助量':'增加阻力'}的最小可用档。`};
@@ -225,7 +431,9 @@ Object.assign(window.FitnessTraining, {
     }
     const massUnit=row.massUnit==='lb'?'lb':'kg';
     if(!Number.isFinite(rawLoad)||rawLoad<0||rawLoad>(massUnit==='lb'?1102.5:500))return null;
-    return {...row,massUnit,rawLoad,kg:massUnit==='lb'?Math.round(rawLoad*0.45359237*10000)/10000:rawLoad,reps:quantity};
+    const corrected={...row,massUnit,rawLoad,kg:massUnit==='lb'?Math.round(rawLoad*0.45359237*10000)/10000:rawLoad,reps:quantity};
+    if(row.barKg!=null&&corrected.kg!==row.kg)corrected.totalLoad=this.total(corrected.kg,row.barKg);
+    return corrected;
   },
   appendMovement(order, completed, item, idPrefix) {
     const {sets,warmupSets}=item;
@@ -327,6 +535,59 @@ Object.assign(window.FitnessTraining, {
     if(fixed){main.splice(0,main.length,...fixed.main);support.splice(0,support.length,...fixed.support)}
     for(let i=support.length-1;i>=0;i--){const m=support[i];if(['握持','腰背支撑','腹肌'].includes(m)||['平板支撑','侧平板支撑','鸟狗式'].includes(name)){stable.push(m);support.splice(i,1)}}
     return {main:[...new Set(main)],support:[...new Set(support.filter(m=>!main.includes(m)))],stable:[...new Set(stable.filter(m=>!main.includes(m)))],conditional:!!original.conditional};
+  },
+  stretchCards:[
+    ['胸大肌','门框开胸','前臂轻贴门框，肩膀放松，身体缓慢转离。','呼气时轻转躯干。'],
+    ['背阔肌','扶墙侧伸','一手扶高处，臀部向后坐，腋下向外延伸。','吸气时扩张侧肋。'],
+    ['上背肌群','抱肩展背','双臂环抱肩膀，手肘向前送，肩胛骨分开。','吸气时感受背部展开。',false],
+    ['三角肌前束','扶墙展肩','手掌在身侧略靠后贴墙，肘微屈，身体轻轻转开。','呼气时沉肩。'],
+    ['三角肌侧束','体前引臂','手臂斜向对侧腰部，另一手托住上臂轻拉，避免耸肩。','呼气时放松肩颈。'],
+    ['三角肌后束','横臂抱肩','手臂横过胸前，对侧前臂轻托上臂靠近胸口。','慢慢呼气，肩膀下沉。'],
+    ['股四头肌','扶墙屈膝','扶稳后握住脚踝，膝盖并拢，脚跟靠近臀部，腰不后仰。','呼气时轻收腹。'],
+    ['腘绳肌','脚跟点地','一脚前伸，脚跟着地，膝微屈，背部平直，从髋部前倾。','呼气时轻轻屈髋。'],
+    ['臀大肌','坐姿四字','坐稳，把脚踝放到对侧大腿上，背部平直向前倾，别压膝盖。','保持慢呼吸。'],
+    ['小腿肌群','扶墙压腿','双手扶墙，后腿伸直，脚尖向前，脚跟贴地。','呼气时重心前移。'],
+    ['腹肌','站姿侧展','双脚站稳，一臂上举，躯干向另一侧微弯，骨盆保持稳定。','吸气时拉长腰侧。'],
+    ['腰背','坐姿放松下背','坐稳，双脚分开，前臂搭在大腿上，背部自然放松。','慢慢呼气，不用力下压。',false],
+    ['屈肘肌群','二头肌展臂','手臂伸向身后，掌心向外，肘部放松，手臂轻抬。','呼气时放松上臂。'],
+    ['肱三头肌','过顶屈肘','一手越过头顶伸向背部，对侧手轻托手肘，肋骨不外翻。','呼气时放松肩膀。'],
+    ['前臂肌群','前臂伸腕','手臂向前，掌心向上，对侧手轻带手指向下。','缓慢呼吸，手指放松。'],
+    ['髋屈肌群','分腿伸髋','前后站稳，后膝微屈，骨盆轻收后向前平移。','呼气时收腹，避免塌腰。'],
+    ['髋内收肌','侧移伸腿','两脚分开，一侧屈膝，臀部后移，另一腿伸展，脚掌贴地。','呼气时缓慢侧移。'],
+    ['髋外展肌','交叉侧移','扶墙站稳，靠墙的脚交叉到后方，臀部轻移向墙。','呼气时放松髋外侧。']
+  ].map(([muscle,title,cue,breath,unilateral=true])=>({muscle,title,cue,breath,unilateral,svg:stretchSvg(muscle)})),
+  stretchPlan(logs,profiles,home,now) {
+    const {groups}=this.muscleSummary(logs,[],profiles);
+    const ranked=this.stretchCards.flatMap(card=>{
+      const counts=groups.get(card.muscle);
+      if(!counts)return [];
+      const {main,support,stable}=counts;
+      return [{...card,main,score:main+support*.4+stable*.2}];
+    }).sort((left,right)=>Number(!!right.main)-Number(!!left.main)||right.score-left.score);
+    const cards=[],steps=[];
+    if(!ranked.length)return {cards,steps};
+    const target=home?360:180;
+    let sides=0;
+    for(const card of ranked){
+      if(cards.length===(home?6:4)||sides>=target/30)break;
+      cards.push(card);sides+=card.unilateral?2:1;
+    }
+    const last=logs.findLast(row=>!row.skip&&!row.skipped&&(row.reps>0||row.seconds>0)&&row.recordedAt);
+    const warmAfter=Date.parse(last?.recordedAt)+20*60*1000;
+    if(home&&now>warmAfter){
+      steps.push({title:'先做 1 分钟轻活动暖身再拉伸',cue:'原地慢走，轻摆双臂。',breath:'自然呼吸。',seconds:60,svg:stretchSvg('轻活动')});
+    }
+    const rounds=Math.max(1,Math.round(target/(30*sides)));
+    const duration=home?Math.max(30,Math.min(45,Math.round(target/(rounds*sides)))):30;
+    let elapsed=0;
+    for(let round=0;round<rounds;round++)for(const card of cards){
+      if(round&&elapsed>=target)break;
+      for(const side of card.unilateral?['左侧','右侧']:['双侧']){
+        steps.push({...card,side,svg:side==='右侧'?stretchSvg(card.muscle,true):card.svg,seconds:duration,round:round+1});
+        elapsed+=duration;
+      }
+    }
+    return {cards,steps,rounds,warmAfter};
   },
   muscleSummary(rows, plans, profiles) {
     const groups=new Map(),seen=new Set();let unknown=0,uncertain=0;

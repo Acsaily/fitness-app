@@ -192,15 +192,16 @@ async function main(){
    await press('查看全部便签');await press('放弃');
    assert.equal((await data()).trainingNotes.length,1);assert.deepEqual((await data()).noteDrafts,{});
   });
-  await run('T06',async({page,press,fill,click,record,shot,reply,create,openGym,session,weight})=>{
+  await run('T06',async({page,press,fill,click,record,shot,create,openGym,session,weight})=>{
    async function rig(){await press('自定义机台');await fill('[aria-label="机台名称"]','一号机');await press('使用')}
    await rig();await click('#loadPick');await click('#wheelLb');await fill('#exactLoad',30);await click('#wheelDialog .primary');
-   await record();await press('结束休息');reply(false);await create('乙馆');
+   await record();await press('结束休息');await create('乙馆');
    assert.equal(await page.locator('#loadValue').innerText(),'0');
+   assert.match(await page.locator('#prior').innerText(),/本馆暂无记录 · 外馆曾用.*仅供查看/);
    await rig();await weight(77.25);await record();await press('结束休息');
    const rows=(await session()).logs;assert.notEqual(rows[0].rigId,rows[1].rigId);assert.notEqual(rows[0].gymId,rows[1].gymId);
    for(const [gym,value,unit] of [['当前健身房','30','lb'],['乙馆','77.25','kg']]){
-    await openGym();reply(false);await press(gym,'#gymDialog');await page.reload();
+    await openGym();await press(gym,'#gymDialog');await page.reload();
     assert.equal(await page.locator('#loadValue').innerText(),value);assert.match(await page.locator('#loadLabel').innerText(),new RegExp(unit));
     await page.locator('#prior').evaluate(element=>element.scrollIntoView({block:'center'}));await shot(unit);
    }

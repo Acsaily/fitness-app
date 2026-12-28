@@ -10,6 +10,53 @@ function withNewActions(data, catalog){
  return data;
 }
 
+function migrateBars(data){
+ const training=root.FitnessTraining;
+ let changed=false;
+ const bars=new Map();
+ function assign(entry,fields){
+  for(const [key,value] of Object.entries(fields)){
+   if(entry[key]===value)continue;
+   entry[key]=value;changed=true;
+  }
+ }
+ for(const action of data.actions){
+  const bar=training.defaultBar(action);
+  if(!bar)continue;
+  bars.set(action.name,bar);
+  if(action.unit!=='每侧挂片')action.legacyUnit??=action.unit;
+  assign(action,{unit:'每侧挂片',...bar});
+ }
+ function update(row){
+  const bar=bars.get(row.name)||training.defaultBar(row);
+  if(!bar||!['杠铃总重','机台总载荷','每侧挂片','用杆'].includes(row.unit))return;
+  if(row.unit==='杠铃总重'||row.unit==='机台总载荷'){
+   if(Number.isFinite(row.kg)){
+    const total=row.kg,plate=training.plateFor(total,bar.barKg,.25);
+    assign(row,{legacyUnit:row.unit,legacyTotalLoad:total,legacyRawLoad:row.rawLoad??total,
+     legacyMassUnit:row.massUnit||'kg',kg:plate,rawLoad:plate,massUnit:'kg',totalLoad:total});
+   }
+   assign(row,bar);
+  }
+  assign(row,{unit:'每侧挂片',barKg:row.barKg??bar.barKg,barPreset:row.barPreset??bar.barPreset});
+  if(Number.isFinite(row.kg)&&row.totalLoad==null)assign(row,{totalLoad:training.total(row.kg,row.barKg)});
+ }
+ for(const session of [...Object.values(data.sessions),...(data.withdrawn||[]).map(entry=>entry.session)]){
+  for(const row of session.logs)update(row);
+  for(const feedback of [session.setFeedback,...Object.values(session.setFeedbackByAction||{})]){
+   if(feedback?.row)update(feedback.row);
+  }
+  for(const draft of Object.values(session.setDrafts||{})){
+   const bar=bars.get(draft.name)||training.defaultBar(draft);
+   if(!bar||draft.unit==='每侧挂片'&&draft.massUnit==='kg')continue;
+   const kg=draft.massUnit==='lb'?draft.weight*.45359237:draft.weight;
+   const weight=training.barItem({...draft,kg},bar).kg;
+   assign(draft,{unit:'每侧挂片',massUnit:'kg',weight:Number(weight.toFixed(2))});
+  }
+ }
+ return changed;
+}
+
 function started(session){
  return session?.start!=null||hasRecordedSet(session);
 }
@@ -102,6 +149,12 @@ function retireGym(data,targetId,mode){
   for(const row of [...session.logs,...Object.values(session.setDrafts||{})])update(row);
  }
  if(merge){
+  for(const [key,value] of Object.entries(data.bars||{})){
+   const [gymId,name]=JSON.parse(key);
+   if(gymId!==source.id)continue;
+   data.bars[JSON.stringify([target.id,name])]??=value;
+   delete data.bars[key];
+  }
   function migrate(key){
    let parts;
    try{parts=JSON.parse(key)}catch{return key}
@@ -325,6 +378,10 @@ function validateArchive(raw, {dateKey, areaMuscles, count, makeId}){
     new Set(notes.map(n=>n.id)).size!==notes.length)throw Error('训练想法无效');
  }
  if(data.loadSteps!=null&&(!obj(data.loadSteps)||!Object.values(data.loadSteps).every(x=>obj(x)&&['kg','lb'].includes(x.massUnit)&&positive(x.value)&&x.value>0&&x.value<=100)))throw Error('档距无效');
+ if(data.bars!=null&&(!obj(data.bars)||!Object.entries(data.bars).every(([key,bar])=>{
+  const pair=JSON.parse(key);
+  return Array.isArray(pair)&&pair.length===2&&pair.every(str)&&obj(bar)&&str(bar.barPreset)&&positive(bar.barKg);
+ })))throw Error('杆型记录无效');
   if(data.loadRefs!=null&&(!Array.isArray(data.loadRefs)||!data.loadRefs.every(x=>obj(x)&&str(x.key)&&date(x.date)&&positive(x.kg)&&x.kg>0&&str(x.source))))throw Error('标定无效');
  // Earlier v1 backups predate stable set identifiers.
  const identifiers=new Set();
@@ -339,7 +396,7 @@ function validateArchive(raw, {dateKey, areaMuscles, count, makeId}){
  return data;
 }
 
-root.FitnessArchive={withNewActions,started,hasRecordedSet,needsDayChoice:hasRecordedSet,ensureGyms,selectGym,addGym,updateGym,recordGymMovement,putPlan,resetLesson,renameHistoricalMovement,validateArchive,
+root.FitnessArchive={withNewActions,migrateBars,started,hasRecordedSet,needsDayChoice:hasRecordedSet,ensureGyms,selectGym,addGym,updateGym,recordGymMovement,putPlan,resetLesson,renameHistoricalMovement,validateArchive,
  gymKey,gymMovements,chestPressRig,gymPrompt,previewGymImport,setGymMovement,inferGymFamilies,clearEmptyDay,directCard,
  rigId,affectedPlans,retireGym,templateKey,withdrawSession,placeSession,restoreSession,saveWeight};
 })(globalThis);
